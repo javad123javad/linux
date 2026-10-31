@@ -392,6 +392,11 @@ static const struct sun6i_rtc_match_data sun60i_a733_rtc_ccu_data = {
 
 static const struct of_device_id sun6i_rtc_ccu_match[] = {
 	{
+		/* Same clock tree as A523: external 32k crystal, IOSC calibration. */
+		.compatible	= "allwinner,sun50i-a100-rtc",
+		.data		= &sun55i_a523_rtc_ccu_data,
+	},
+	{
 		.compatible	= "allwinner,sun50i-h616-rtc",
 		.data		= &sun50i_h616_rtc_ccu_data,
 	},
