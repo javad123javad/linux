@@ -16,6 +16,11 @@
 #define XR819_FIRMWARE      ("xr819/fw_xr819.bin")
 #define XR819_SDD_FILE      ("xr819/sdd_xr819.bin")
 
+#define XR829_HW_REV0       (8290)
+#define XR829_BOOTLOADER    ("xr829/boot_xr829.bin")
+#define XR829_FIRMWARE      ("xr829/fw_xr829.bin")
+#define XR829_SDD_FILE      ("xr829/sdd_xr829.bin")
+
 #define SDD_PTA_CFG_ELT_ID             0xEB
 #define SDD_REFERENCE_FREQUENCY_ELT_ID 0xC5
 #define FIELD_OFFSET(type, field) ((u8 *)&((type *)0)->field - (u8 *)0)

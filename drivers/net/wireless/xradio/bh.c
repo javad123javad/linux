@@ -309,43 +309,37 @@ static inline int xradio_put_resv_skb(struct xradio_common *hw_priv,
 	return 1; /* sbk not put to reserve*/
 }
 
+/*
+ * Always a fresh skb: the RX path hands skbs to mac80211, which may clone,
+ * linearize or attach fragments to them, so reusing one by resetting
+ * data/len/tail (the vendor driver's skb cache) is not safe.
+ */
 static struct sk_buff *xradio_get_skb(struct xradio_common *hw_priv, size_t len)
 {
-	struct sk_buff *skb = NULL;
+	struct sk_buff *skb;
 	size_t alloc_len = (len > SDIO_BLOCK_SIZE) ? len : SDIO_BLOCK_SIZE;
 
 	/* TKIP IV + TKIP ICV and MIC - Piggyback.*/
 	alloc_len += WSM_TX_EXTRA_HEADROOM + 8 + 12- 2;
-	if (len > SDIO_BLOCK_SIZE || !hw_priv->skb_cache) {
-		skb = dev_alloc_skb(alloc_len);
-		/* In AP mode RXed SKB can be looped back as a broadcast.
-		 * Here we reserve enough space for headers. */
-		if (skb) {
-			skb_reserve(skb, WSM_TX_EXTRA_HEADROOM + 8 /* TKIP IV */
-					    - WSM_RX_EXTRA_HEADROOM);
-		} else {
-			skb = xradio_get_resv_skb(hw_priv, alloc_len);
-			if (skb) {
-				dev_dbg(hw_priv->pdev, "get skb_reserved(%zu)!\n", alloc_len);
-				skb_reserve(skb, WSM_TX_EXTRA_HEADROOM + 8 /* TKIP IV */
-						    - WSM_RX_EXTRA_HEADROOM);
-			} else {
-				dev_dbg(hw_priv->pdev, "xr_alloc_skb failed(%zu)!\n", alloc_len);
-			}
+	skb = dev_alloc_skb(alloc_len);
+	if (!skb) {
+		skb = xradio_get_resv_skb(hw_priv, alloc_len);
+		if (!skb) {
+			dev_dbg(hw_priv->pdev, "xr_alloc_skb failed(%zu)!\n", alloc_len);
+			return NULL;
 		}
-	} else {
-		skb = hw_priv->skb_cache;
-		hw_priv->skb_cache = NULL;
+		dev_dbg(hw_priv->pdev, "get skb_reserved(%zu)!\n", alloc_len);
 	}
+	/* In AP mode RXed SKB can be looped back as a broadcast.
+	 * Here we reserve enough space for headers. */
+	skb_reserve(skb, WSM_TX_EXTRA_HEADROOM + 8 /* TKIP IV */
+			 - WSM_RX_EXTRA_HEADROOM);
 	return skb;
 }
 
 static void xradio_put_skb(struct xradio_common *hw_priv, struct sk_buff *skb)
 {
-	if (hw_priv->skb_cache)
-		dev_kfree_skb(skb);
-	else
-		hw_priv->skb_cache = skb;
+	dev_kfree_skb(skb);
 }
 
 static int xradio_bh_read_ctrl_reg(struct xradio_common *hw_priv,

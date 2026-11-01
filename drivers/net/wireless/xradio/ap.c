@@ -346,6 +346,15 @@ static int xradio_set_btcoexinfo(struct xradio_vif *priv)
 	          "nonErpInternalTxRate: %x\n", priv->mode, arg.internalTxRate,
 	          arg.nonErpInternalTxRate);
 
+	if (xradio_ht40_api(xrwl_vifpriv_to_hwpriv(priv))) {
+		/* two rate entries instead of two rate indices */
+		__le16 *entry = (__le16 *)&arg;
+		u8 rate = arg.internalTxRate, non_erp = arg.nonErpInternalTxRate;
+
+		entry[0] = __cpu_to_le16(wsm_legacy_rate_entry(rate));
+		entry[1] = __cpu_to_le16(wsm_legacy_rate_entry(non_erp));
+	}
+
 	ret = WARN_ON(wsm_write_mib(xrwl_vifpriv_to_hwpriv(priv),
 	               WSM_MIB_ID_OVERRIDE_INTERNAL_TX_RATE,
 	               &arg, sizeof(arg), priv->if_id));

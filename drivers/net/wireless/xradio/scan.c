@@ -819,7 +819,14 @@ void xradio_probe_work(struct work_struct *work)
 		return;
 	}
 	wsm = (struct wsm_tx *)frame.skb->data;
-	scan.maxTransmitRate = wsm->maxTxRate;
+	if (xradio_ht40_api(hw_priv)) {
+		u8 rate = wsm_rate_entry_to_index(
+			__le16_to_cpu(((struct wsm_tx_ht40 *)wsm)->TxRateEntry));
+
+		scan.maxTransmitRate = rate < WSM_TRANSMIT_RATE_HT_6 ? rate : 0;
+	} else {
+		scan.maxTransmitRate = wsm->maxTxRate;
+	}
 	scan.band = (hw_priv->channel->band == NL80211_BAND_5GHZ) ?
 	             WSM_PHY_BAND_5G : WSM_PHY_BAND_2_4G;
 	if (priv->join_status == XRADIO_JOIN_STATUS_STA) {

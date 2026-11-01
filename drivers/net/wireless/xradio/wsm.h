@@ -13,6 +13,7 @@
 #define XRADIO_WSM_H_INCLUDED
 
 #include <linux/spinlock.h>
+#include <linux/unaligned.h>
 
 struct xradio_common;
 
@@ -890,6 +891,47 @@ struct wsm_tx {
 	/* [in] */ __le32 htTxParameters;
 };
 
+/*
+ * HT40 API (XR829) layout of the TX request, same size as struct wsm_tx.
+ * The driver builds a struct wsm_tx and converts it right before queueing
+ * (xradio_tx_h_ht40); only packetID is read back afterwards, at the same
+ * offset in both layouts.
+ */
+struct wsm_tx_ht40 {
+	struct wsm_hdr hdr;
+	__le32 packetID;
+	u8 queueId;
+	u8 more;
+	u8 DataOffset;
+	u8 EptaPriority;
+	__le16 TxRateEntry;
+	u8 TxPolicyIndex;
+	u8 ExpireTimeSetting;
+	__le32 expireTime;
+	__le32 reserved;
+} __packed;
+
+/* HT40 API PHY mode word (join/start) */
+#define WSM_PHY_MODE_MODEM_B		BIT(0)	/* DSSS/CCK */
+#define WSM_PHY_MODE_MODEM_A		BIT(1)	/* OFDM */
+#define WSM_PHY_MODE_MODEM_N		BIT(2)	/* HT */
+#define WSM_PHY_MODE_WIDTH_SHIFT	4	/* 0: 20 MHz, 2: 40 MHz */
+#define WSM_PHY_MODE_PRI_CH_SHIFT	6
+#define WSM_PHY_MODE_BAND_SHIFT		8
+#define WSM_PHY_MODE_PREAMBLE_SHIFT	12
+#define WSM_PHY_MODE_SGI		BIT(14)
+#define WSM_PHY_MODE_GF			BIT(15)
+
+static inline u16 wsm_phy_mode_20mhz(u8 band)
+{
+	u16 modem = WSM_PHY_MODE_MODEM_A | WSM_PHY_MODE_MODEM_N;
+
+	if (band != WSM_PHY_BAND_5G)
+		modem |= WSM_PHY_MODE_MODEM_B;
+	/* long preamble; the association mode updates it later */
+	return modem | (band << WSM_PHY_MODE_BAND_SHIFT);
+}
+
 /* = sizeof(generic hi hdr) + sizeof(wsm hdr) + sizeof(alignment) */
 #define WSM_TX_EXTRA_HEADROOM (28)
 
@@ -903,6 +945,9 @@ struct wsm_rx {
 
 	/* WSM_TRANSMIT_RATE_... */
 	/* [out] */ u8 rxedRate;
+
+	/* HT40 API only (XR829): the firmware's rate entry */
+	/* [out] */ u16 rxedRateEntry;
 
 	/* This value is expressed in signed Q8.0 format for */
 	/* RSSI and unsigned Q7.1 format for RCPI. */
@@ -1890,23 +1935,43 @@ struct wsm_template_frame {
 	struct sk_buff *skb;
 };
 
-static inline int wsm_set_template_frame(struct xradio_common *hw_priv,
-					 struct wsm_template_frame *arg,
-					 int if_id)
+/* HT40 API rate entry: modem type, bandwidth, format flags, rate index */
+#define WSM_RATE_ENTRY_MODEM_SHIFT	14
+#define WSM_RATE_ENTRY_MODEM_LEGACY	0
+#define WSM_RATE_ENTRY_MODEM_HT		1
+#define WSM_RATE_ENTRY_BW_SHIFT		12
+#define WSM_RATE_ENTRY_BW_20M		0
+#define WSM_RATE_ENTRY_BW_40M		1
+#define WSM_RATE_ENTRY_INDEX_SHIFT	4
+#define WSM_RATE_ENTRY_F_SHORT_PRE	BIT(8)
+#define WSM_RATE_ENTRY_F_SGI		BIT(9)
+
+#define WSM_RATE_ENTRY_INDEX_DEFAULT	0xf	/* also: end of a rate list */
+
+/* Old rate index (legacy 0-13, HT MCS0-7 = 14-21) of a rate entry, 0xff if none */
+static inline u8 wsm_rate_entry_to_index(u16 entry)
 {
-	int ret;
-	u8 *p = skb_push(arg->skb, 4);
-	p[0] = arg->frame_type;
-	p[1] = arg->rate;
-	if (arg->disable)
-		((u16 *) p)[1] = 0;
-	else
-		((u16 *) p)[1] = __cpu_to_le16(arg->skb->len - 4);
-	ret = wsm_write_mib(hw_priv, WSM_MIB_ID_TEMPLATE_FRAME, p,
-			    arg->skb->len, if_id);
-	skb_pull(arg->skb, 4);
-	return ret;
+	u8 index = (entry >> WSM_RATE_ENTRY_INDEX_SHIFT) & 0xf;
+
+	if (index == WSM_RATE_ENTRY_INDEX_DEFAULT)
+		return 0xff;
+	if ((entry >> WSM_RATE_ENTRY_MODEM_SHIFT) == WSM_RATE_ENTRY_MODEM_HT)
+		return 14 + index;
+	return index;
 }
+
+/* Rate entry for a legacy (CCK/OFDM) WSM_TRANSMIT_RATE_ index at 20 MHz */
+static inline u16 wsm_legacy_rate_entry(u8 rate)
+{
+	if (rate == 0xFF)	/* firmware default */
+		return 0xFF;
+	return (WSM_RATE_ENTRY_MODEM_LEGACY << WSM_RATE_ENTRY_MODEM_SHIFT) |
+	       (WSM_RATE_ENTRY_BW_20M << WSM_RATE_ENTRY_BW_SHIFT) |
+	       (rate << WSM_RATE_ENTRY_INDEX_SHIFT);
+}
+
+int wsm_set_template_frame(struct xradio_common *hw_priv,
+			   struct wsm_template_frame *arg, int if_id);
 
 
 struct wsm_protected_mgmt_policy {
@@ -1959,13 +2024,8 @@ struct wsm_association_mode {
 	__le32 basicRateSet;
 };
 
-static inline int wsm_set_association_mode(struct xradio_common *hw_priv,
-					   struct wsm_association_mode *arg,
-					   int if_id)
-{
-	return wsm_write_mib(hw_priv, WSM_MIB_ID_SET_ASSOCIATION_MODE, arg,
-			     sizeof(*arg), if_id);
-}
+int wsm_set_association_mode(struct xradio_common *hw_priv,
+			     struct wsm_association_mode *arg, int if_id);
 
 struct wsm_set_tx_rate_retry_policy_header {
 	u8 numTxRatePolicies;

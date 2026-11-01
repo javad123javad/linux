@@ -15,6 +15,8 @@
 #include <linux/firmware.h>
 
 #include "xradio.h"
+#include <linux/mmc/sdio_func.h>
+
 #include "fwio.h"
 #include "hwio.h"
 #include "bh.h"
@@ -97,6 +99,9 @@ static int xradio_parse_sdd(struct xradio_common *hw_priv, u32 *dpll)
 	switch (hw_priv->hw_revision) {
 	case XR819_HW_REV0:
 		sdd_path = XR819_SDD_FILE;
+		break;
+	case XR829_HW_REV0:
+		sdd_path = XR829_SDD_FILE;
 		break;
 	default:
 		dev_dbg(hw_priv->pdev, "unknown hardware version.\n");
@@ -196,6 +201,9 @@ static int xradio_firmware(struct xradio_common *hw_priv)
 	switch (hw_priv->hw_revision) {
 	case XR819_HW_REV0:
 		fw_path = XR819_FIRMWARE;
+		break;
+	case XR829_HW_REV0:
+		fw_path = XR829_FIRMWARE;
 		break;
 	default:
 		dev_dbg(hw_priv->pdev, "invalid silicon revision %d.\n",
@@ -330,9 +338,70 @@ error:
 	return ret;
 }
 
+/*
+ * XR829: the WLAN and BT cores share the DPLL; take the arbitration and
+ * make its control register match the reference clock from the SDD file.
+ */
+static int xradio_update_dpllctrl(struct xradio_common *hw_priv, u32 dpll_update)
+{
+	u32 val32 = 0, dpll_read = 0;
+	bool warned = false;
+	int ret, ret2, i;
+
+	ret = xradio_ahb_read_32(hw_priv, PWRCTRL_WLAN_START_CFG, &val32);
+	if (ret)
+		return ret;
+	for (i = 0; ; i++) {
+		ret = xradio_ahb_read_32(hw_priv, PWRCTRL_WLAN_COMMON_CFG, &val32);
+		if (ret)
+			break;
+		if (val32 & PWRCTRL_COMMON_REG_DONE) {
+			ret = xradio_ahb_read_32(hw_priv, PWRCTRL_WLAN_DPLL_CTRL,
+						 &dpll_read);
+			if (ret || dpll_read == dpll_update)
+				break;
+			if (!warned) {
+				dev_warn(hw_priv->pdev, "DPLL 0x%08x, want 0x%08x\n",
+					 dpll_read, dpll_update);
+				warned = true;
+			}
+		}
+		/* Arbitration over and BT not holding it: WLAN may write. */
+		if ((val32 & PWRCTRL_COMMON_REG_ARBT) &&
+		    !(val32 & PWRCTRL_COMMON_REG_BT)) {
+			ret = xradio_ahb_read_32(hw_priv, PWRCTRL_WLAN_DPLL_CTRL,
+						 &dpll_read);
+			if (ret)
+				break;
+			if (dpll_read != dpll_update) {
+				ret = xradio_ahb_write_32(hw_priv,
+							  PWRCTRL_WLAN_DPLL_CTRL,
+							  dpll_update | 0x1);
+				if (ret)
+					break;
+				msleep(5);
+			}
+			ret = xradio_ahb_write_32(hw_priv, PWRCTRL_WLAN_COMMON_CFG,
+						  PWRCTRL_COMMON_REG_DONE);
+			break;
+		}
+		if (i >= 100) {
+			dev_err(hw_priv->pdev, "DPLL access timeout, 0x%08x\n", val32);
+			ret = -ETIMEDOUT;
+			break;
+		}
+		msleep(i);
+	}
+	if (ret)
+		dev_err(hw_priv->pdev, "DPLL update failed: %d\n", ret);
+	ret2 = xradio_ahb_write_32(hw_priv, PWRCTRL_WLAN_START_CFG, 0);
+	return ret ? ret : ret2;
+}
+
 static int xradio_bootloader(struct xradio_common *hw_priv)
 {
-	const char *bl_path = XR819_BOOTLOADER;
+	const char *bl_path = hw_priv->hw_revision == XR829_HW_REV0 ?
+			      XR829_BOOTLOADER : XR819_BOOTLOADER;
 	u32  addr = AHB_MEMORY_ADDRESS;
 	int ret;
 	u32 i;
@@ -392,7 +461,9 @@ int xradio_load_firmware(struct xradio_common *hw_priv)
 		return -ENOTSUPP;
 	}
 	if (major_revision == 4) {
-		hw_priv->hw_revision = XR819_HW_REV0;
+		/* Both report revision 4; the SDIO device ID tells them apart. */
+		hw_priv->hw_revision = hw_priv->sdio_func->device == 0x2282 ?
+				       XR829_HW_REV0 : XR819_HW_REV0;
 		dev_dbg(hw_priv->pdev, "XRADIO_HW_REV 1.0 detected.\n");
 	} else {
 		dev_dbg(hw_priv->pdev, "Unsupported major revision %d.\n",
@@ -468,6 +539,12 @@ int xradio_load_firmware(struct xradio_common *hw_priv)
 		goto out;
 	}
 	if (val32 & HIF_CONFIG_ACCESS_MODE_BIT) {
+		if (hw_priv->hw_revision == XR829_HW_REV0) {
+			ret = xradio_update_dpllctrl(hw_priv,
+						     xradio_dllctrl_convert(dpll));
+			if (ret < 0)
+				goto out;
+		}
 		/* Down bootloader. */
 		ret = xradio_bootloader(hw_priv);
 		if (ret < 0) {

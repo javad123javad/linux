@@ -433,6 +433,82 @@ static int wsm_write_mib_confirm(struct xradio_common *hw_priv,
 
 /* ******************************************************************** */
 
+/* HT40 API (XR829) association mode: a PHY mode word instead of preamble/GF */
+struct wsm_association_mode_ht40 {
+	u8 flags;
+	u8 reserved0;
+	__le16 phy_mode;
+	u8 mpduStartSpacing;
+	u8 reserved1[3];
+	__le32 basicRateSet;
+} __packed;
+
+#define WSM_ASSOC_HT40_USE_PHY_MODE_CFG		BIT(0)
+#define WSM_ASSOC_HT40_USE_BASIC_RATE_SET	BIT(1)
+#define WSM_ASSOC_HT40_USE_MPDU_START_SPACING	BIT(2)
+
+int wsm_set_association_mode(struct xradio_common *hw_priv,
+			     struct wsm_association_mode *arg, int if_id)
+{
+	struct wsm_association_mode_ht40 ht = { };
+	u8 band;
+
+	if (!xradio_ht40_api(hw_priv))
+		return wsm_write_mib(hw_priv, WSM_MIB_ID_SET_ASSOCIATION_MODE,
+				     arg, sizeof(*arg), if_id);
+
+	band = hw_priv->channel && hw_priv->channel->band == NL80211_BAND_5GHZ ?
+	       WSM_PHY_BAND_5G : WSM_PHY_BAND_2_4G;
+	if (arg->flags & (WSM_ASSOCIATION_MODE_USE_PREAMBLE_TYPE |
+			  WSM_ASSOCIATION_MODE_USE_HT_MODE))
+		ht.flags |= WSM_ASSOC_HT40_USE_PHY_MODE_CFG;
+	if (arg->flags & WSM_ASSOCIATION_MODE_USE_BASIC_RATE_SET)
+		ht.flags |= WSM_ASSOC_HT40_USE_BASIC_RATE_SET;
+	if (arg->flags & WSM_ASSOCIATION_MODE_USE_MPDU_START_SPACING)
+		ht.flags |= WSM_ASSOC_HT40_USE_MPDU_START_SPACING;
+	ht.phy_mode = __cpu_to_le16(wsm_phy_mode_20mhz(band) |
+		(arg->preambleType << WSM_PHY_MODE_PREAMBLE_SHIFT) |
+		(arg->greenfieldMode ? WSM_PHY_MODE_GF : 0));
+	ht.mpduStartSpacing = arg->mpduStartSpacing;
+	ht.basicRateSet = arg->basicRateSet;
+	return wsm_write_mib(hw_priv, WSM_MIB_ID_SET_ASSOCIATION_MODE, &ht,
+			     sizeof(ht), if_id);
+}
+
+int wsm_set_template_frame(struct xradio_common *hw_priv,
+			   struct wsm_template_frame *arg, int if_id)
+{
+	int ret;
+	u8 *p;
+
+	if (xradio_ht40_api(hw_priv)) {
+		/* u16 frame type, u16 rate entry, u32 length */
+		__le32 len = arg->disable ? 0 :
+			     __cpu_to_le32(arg->skb->len);
+
+		p = skb_push(arg->skb, 8);
+		put_unaligned_le16(arg->frame_type, p);
+		put_unaligned_le16(wsm_legacy_rate_entry(arg->rate), p + 2);
+		memcpy(p + 4, &len, 4);
+		ret = wsm_write_mib(hw_priv, WSM_MIB_ID_TEMPLATE_FRAME, p,
+				    arg->skb->len, if_id);
+		skb_pull(arg->skb, 8);
+		return ret;
+	}
+
+	p = skb_push(arg->skb, 4);
+	p[0] = arg->frame_type;
+	p[1] = arg->rate;
+	if (arg->disable)
+		((u16 *) p)[1] = 0;
+	else
+		((u16 *) p)[1] = __cpu_to_le16(arg->skb->len - 4);
+	ret = wsm_write_mib(hw_priv, WSM_MIB_ID_TEMPLATE_FRAME, p,
+			    arg->skb->len, if_id);
+	skb_pull(arg->skb, 4);
+	return ret;
+}
+
 int wsm_scan(struct xradio_common *hw_priv, const struct wsm_scan *arg,
 		int if_id)
 {
@@ -453,9 +529,15 @@ int wsm_scan(struct xradio_common *hw_priv, const struct wsm_scan *arg,
 	wsm_cmd_lock(hw_priv);
 
 	WSM_PUT8(buf, arg->band);
-	WSM_PUT8(buf, arg->scanType);
-	WSM_PUT8(buf, arg->scanFlags);
-	WSM_PUT8(buf, arg->maxTransmitRate);
+	if (xradio_ht40_api(hw_priv)) {
+		/* scan type in bits 7:6, flags in 5:0, then a rate entry */
+		WSM_PUT8(buf, (arg->scanType << 6) | (arg->scanFlags & 0x3f));
+		WSM_PUT16(buf, wsm_legacy_rate_entry(arg->maxTransmitRate));
+	} else {
+		WSM_PUT8(buf, arg->scanType);
+		WSM_PUT8(buf, arg->scanFlags);
+		WSM_PUT8(buf, arg->maxTransmitRate);
+	}
 	WSM_PUT32(buf, arg->autoScanInterval);
 	WSM_PUT8(buf, arg->numOfProbeRequests);
 	WSM_PUT8(buf, arg->numOfChannels);
@@ -512,12 +594,39 @@ static int wsm_tx_confirm(struct xradio_common *hw_priv,
 
 	tx_confirm.packetID = WSM_GET32(buf);
 	tx_confirm.status = WSM_GET32(buf);
-	tx_confirm.txedRate = WSM_GET8(buf);
-	tx_confirm.ackFailures = WSM_GET8(buf);
-	tx_confirm.flags = WSM_GET16(buf);
-	tx_confirm.rate_try[0] = WSM_GET32(buf);
-	tx_confirm.rate_try[1] = WSM_GET32(buf);
-	tx_confirm.rate_try[2] = WSM_GET32(buf);
+	if (xradio_ht40_api(hw_priv)) {
+		int i;
+
+		/*
+		 * Rate entries instead of rate indices; translate them into
+		 * the old form (retries per rate index, 4 bits each).
+		 */
+		tx_confirm.txedRate = wsm_rate_entry_to_index(WSM_GET16(buf));
+		tx_confirm.ackFailures = WSM_GET8(buf);
+		tx_confirm.flags = WSM_GET8(buf);
+		memset(tx_confirm.rate_try, 0, sizeof(tx_confirm.rate_try));
+		for (i = 0; i < 6; i++) {
+			u16 entry = WSM_GET16(buf);
+			u8 idx = wsm_rate_entry_to_index(entry);
+			u32 tries, shift;
+
+			if (idx >= 24)		/* end of list / unused */
+				continue;
+			shift = (idx & 7) * 4;
+			tries = ((tx_confirm.rate_try[idx >> 3] >> shift) & 0xf) +
+				(entry & 0xf);
+			tries = min_t(u32, tries, 0xf);
+			tx_confirm.rate_try[idx >> 3] &= ~(0xf << shift);
+			tx_confirm.rate_try[idx >> 3] |= tries << shift;
+		}
+	} else {
+		tx_confirm.txedRate = WSM_GET8(buf);
+		tx_confirm.ackFailures = WSM_GET8(buf);
+		tx_confirm.flags = WSM_GET16(buf);
+		tx_confirm.rate_try[0] = WSM_GET32(buf);
+		tx_confirm.rate_try[1] = WSM_GET32(buf);
+		tx_confirm.rate_try[2] = WSM_GET32(buf);
+	}
 	tx_confirm.mediaDelay = WSM_GET32(buf);
 	tx_confirm.txQueueDelay = WSM_GET32(buf);
 
@@ -604,12 +713,20 @@ int wsm_join(struct xradio_common *hw_priv, struct wsm_join *arg,
 	wsm_oper_lock(hw_priv);
 	wsm_cmd_lock(hw_priv);
 
-	WSM_PUT8(buf, arg->mode);
-	WSM_PUT8(buf, arg->band);
-	WSM_PUT16(buf, arg->channelNumber);
-	WSM_PUT(buf, &arg->bssid[0], sizeof(arg->bssid));
-	WSM_PUT16(buf, arg->atimWindow);
-	WSM_PUT8(buf, arg->preambleType);
+	if (xradio_ht40_api(hw_priv)) {
+		WSM_PUT16(buf, wsm_phy_mode_20mhz(arg->band));
+		WSM_PUT16(buf, arg->channelNumber);
+		WSM_PUT(buf, &arg->bssid[0], sizeof(arg->bssid));
+		WSM_PUT16(buf, arg->atimWindow);
+		WSM_PUT8(buf, arg->mode);
+	} else {
+		WSM_PUT8(buf, arg->mode);
+		WSM_PUT8(buf, arg->band);
+		WSM_PUT16(buf, arg->channelNumber);
+		WSM_PUT(buf, &arg->bssid[0], sizeof(arg->bssid));
+		WSM_PUT16(buf, arg->atimWindow);
+		WSM_PUT8(buf, arg->preambleType);
+	}
 	WSM_PUT8(buf, arg->probeForJoin);
 	WSM_PUT8(buf, arg->dtimPeriod);
 	WSM_PUT8(buf, arg->flags);
@@ -856,13 +973,22 @@ int wsm_start(struct xradio_common *hw_priv, const struct wsm_start *arg,
 
 	wsm_cmd_lock(hw_priv);
 
-	WSM_PUT8(buf, arg->mode);
-	WSM_PUT8(buf, arg->band);
-	WSM_PUT16(buf, arg->channelNumber);
-	WSM_PUT32(buf, arg->CTWindow);
-	WSM_PUT32(buf, arg->beaconInterval);
-	WSM_PUT8(buf, arg->DTIMPeriod);
-	WSM_PUT8(buf, arg->preambleType);
+	if (xradio_ht40_api(hw_priv)) {
+		WSM_PUT16(buf, wsm_phy_mode_20mhz(arg->band));
+		WSM_PUT16(buf, arg->channelNumber);
+		WSM_PUT32(buf, arg->CTWindow);
+		WSM_PUT32(buf, arg->beaconInterval);
+		WSM_PUT8(buf, arg->mode);
+		WSM_PUT8(buf, arg->DTIMPeriod);
+	} else {
+		WSM_PUT8(buf, arg->mode);
+		WSM_PUT8(buf, arg->band);
+		WSM_PUT16(buf, arg->channelNumber);
+		WSM_PUT32(buf, arg->CTWindow);
+		WSM_PUT32(buf, arg->beaconInterval);
+		WSM_PUT8(buf, arg->DTIMPeriod);
+		WSM_PUT8(buf, arg->preambleType);
+	}
 	WSM_PUT8(buf, arg->probeDelay);
 	WSM_PUT8(buf, arg->ssidLength);
 	WSM_PUT(buf, arg->ssid, sizeof(arg->ssid));
@@ -1336,7 +1462,16 @@ static int wsm_receive_indication(struct xradio_common *hw_priv,
 
 		rx.status = WSM_GET32(buf);
 		rx.channelNumber = WSM_GET16(buf);
-		rx.rxedRate = WSM_GET8(buf);
+		if (xradio_ht40_api(hw_priv)) {
+			u16 entry = WSM_GET16(buf);
+
+			buf->data += 3;		/* reserved */
+			rx.rxedRateEntry = entry;
+			rx.rxedRate = wsm_rate_entry_to_index(entry);
+		} else {
+			rx.rxedRateEntry = 0;
+			rx.rxedRate = WSM_GET8(buf);
+		}
 		rx.rcpiRssi = WSM_GET8(buf);
 		rx.flags = WSM_GET32(buf);
 

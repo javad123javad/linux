@@ -216,8 +216,13 @@ void xradio_rx_cb(struct xradio_vif *priv,
 #endif
 
 	if (arg->rxedRate >= 14) {
-		hdr->flag |= RX_ENC_HT;
+		hdr->encoding = RX_ENC_HT;
 		hdr->rate_idx = arg->rxedRate - 14;
+		if (((arg->rxedRateEntry >> WSM_RATE_ENTRY_BW_SHIFT) & 0x3) ==
+		    WSM_RATE_ENTRY_BW_40M)
+			hdr->bw = RATE_INFO_BW_40;
+		if (arg->rxedRateEntry & WSM_RATE_ENTRY_F_SGI)
+			hdr->enc_flags |= RX_ENC_FLAG_SHORT_GI;
 	} else if (arg->rxedRate >= 4) {
 		if (hdr->band == NL80211_BAND_5GHZ)
 			hdr->rate_idx = arg->rxedRate - 6;

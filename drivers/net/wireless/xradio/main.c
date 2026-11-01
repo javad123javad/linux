@@ -452,10 +452,6 @@ static void xradio_free_common(struct ieee80211_hw *dev)
 	hw_priv->workqueue = NULL;
 
 	xradio_deinit_resv_skb(hw_priv);
-	if (hw_priv->skb_cache) {
-		dev_kfree_skb(hw_priv->skb_cache);
-		hw_priv->skb_cache = NULL;
-	}
 
 	for (i = 0; i < 4; ++i)
 		xradio_queue_deinit(&hw_priv->tx_queue[i]);

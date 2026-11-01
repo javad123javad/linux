@@ -87,6 +87,15 @@ struct download_cntl_t {
 
 #define SYS_BASE_ADDR_SILICON      (0)
 #define AHB_MEMORY_ADDRESS         (SYS_BASE_ADDR_SILICON + 0x08000000)
+
+/* XR829: DPLL control shared with the BT core */
+#define PWRCTRL_WLAN_ADDRESS       (SYS_BASE_ADDR_SILICON + 0x0AC80000)
+#define PWRCTRL_WLAN_START_CFG     (PWRCTRL_WLAN_ADDRESS + 0x18)
+#define PWRCTRL_WLAN_COMMON_CFG    (PWRCTRL_WLAN_ADDRESS + 0x178)
+#define PWRCTRL_COMMON_REG_DONE    (0x1)
+#define PWRCTRL_COMMON_REG_BT      (0x4)
+#define PWRCTRL_COMMON_REG_ARBT    (0x8)
+#define PWRCTRL_WLAN_DPLL_CTRL     (PWRCTRL_WLAN_ADDRESS + 0x154)
 #define PAC_BASE_ADDRESS_SILICON   (SYS_BASE_ADDR_SILICON + 0x09000000)
 #define PAC_SHARED_MEMORY_SILICON  (PAC_BASE_ADDRESS_SILICON)
 #define APB_ADDR(addr)             (PAC_SHARED_MEMORY_SILICON + (addr))
@@ -224,6 +233,15 @@ static inline int xradio_ahb_write_32(struct xradio_common *hw_priv,
                                       u32 addr, u32 val)
 {
 	return xradio_ahb_write(hw_priv, addr, &val, sizeof(val));
+}
+
+static inline u32 xradio_dllctrl_convert(u32 dpll)
+{
+	return ((((dpll >> 31) & 0x1) << 0) |		/* config */
+		(((dpll >> 29) & 0x3) << 1) |		/* dither */
+		(((dpll >> 12) & 0x1) << 3) |		/* frac ctrl */
+		(((dpll >> 13) & 0xffff) << 4) |	/* frac */
+		(((dpll >> 4) & 0xff) << 20));		/* divn */
 }
 
 #endif /* XRADIO_HWIO_H_INCLUDED */

@@ -232,7 +232,6 @@ struct xradio_common {
 	int				wsm_tx_seq;	/* byte */
 	int				hw_bufs_used;
 	int				hw_bufs_used_vif[XRWL_MAX_VIFS];
-	struct sk_buff			*skb_cache;
 	struct sk_buff			*skb_reserved;
 	int						 skb_resv_len;
 	bool				powersave_enabled;
@@ -544,13 +543,25 @@ struct xradio_vif *xrwl_get_activevif(struct xradio_common *hw_priv)
 
 static inline bool is_hardware_xradio(struct xradio_common *hw_priv)
 {
-	return (hw_priv->hw_revision == XR819_HW_REV0);
+	return (hw_priv->hw_revision == XR819_HW_REV0 ||
+		hw_priv->hw_revision == XR829_HW_REV0);
+}
+
+/*
+ * The XR829 firmware ("HT40" API) describes rates with 16-bit rate entries
+ * instead of 8-bit rate indices, which changes the layout of several
+ * commands.
+ */
+static inline bool xradio_ht40_api(const struct xradio_common *hw_priv)
+{
+	return hw_priv->hw_revision == XR829_HW_REV0;
 }
 
 static inline int xrwl_get_nr_hw_ifaces(struct xradio_common *hw_priv)
 {
 	switch(hw_priv->hw_revision) {
 		case XR819_HW_REV0:
+		case XR829_HW_REV0:
 		default:
 			return 1;
 	}

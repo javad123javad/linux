@@ -25,8 +25,11 @@
 /* sdio vendor id and device id*/
 #define SDIO_VENDOR_ID_XRADIO 0x0020
 #define SDIO_DEVICE_ID_XRADIO 0x2281
+#define SDIO_VENDOR_ID_XR829  0x0a9e
+#define SDIO_DEVICE_ID_XR829  0x2282
 static const struct sdio_device_id xradio_sdio_ids[] = {
 	{ SDIO_DEVICE(SDIO_VENDOR_ID_XRADIO, SDIO_DEVICE_ID_XRADIO) },
+	{ SDIO_DEVICE(SDIO_VENDOR_ID_XR829, SDIO_DEVICE_ID_XR829) },
 	//{ SDIO_DEVICE(SDIO_ANY_ID, SDIO_ANY_ID) },
 	{ /* end: all zeroes */			},
 };
@@ -136,6 +139,7 @@ int sdio_pm(struct xradio_common *self, bool  suspend)
 
 static const struct of_device_id xradio_sdio_of_match_table[] = {
 	{ .compatible = "xradio,xr819" },
+	{ .compatible = "xradio,xr829" },
 	{ }
 };
 

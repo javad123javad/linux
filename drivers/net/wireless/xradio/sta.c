@@ -2094,6 +2094,7 @@ int xradio_set_arpreply(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
 	bool encrypt = false;
 	int ret = 0;
 	u8 *template_frame = NULL;
+	u32 tmpl_hdr_len;
 	struct ieee80211_hdr_3addr *dot11hdr = NULL;
 	struct ieee80211_snap_hdr *snaphdr = NULL;
 	struct arphdr *arp_hdr = NULL;
@@ -2105,7 +2106,8 @@ int xradio_set_arpreply(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
 		ret = -ENOMEM;
 		goto exit_p;
 	}
-	dot11hdr = (struct ieee80211_hdr_3addr *)&template_frame[4];
+	tmpl_hdr_len = xradio_ht40_api(hw_priv) ? 8 : 4;
+	dot11hdr = (struct ieee80211_hdr_3addr *)&template_frame[tmpl_hdr_len];
 
 	framehdrlen = sizeof(*dot11hdr);
 	if ((priv->vif->type == NL80211_IFTYPE_AP) && priv->vif->p2p)
@@ -2196,12 +2198,19 @@ int xradio_set_arpreply(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
 	framebdylen += encrypttailsize;
 
 	/* Filling the Template Frame Hdr */
-	template_frame[0] = WSM_FRAME_TYPE_ARP_REPLY; /* Template frame type */
-	template_frame[1] = 0xFF; /* Rate to be fixed */
-	((u16 *)&template_frame[2])[0] = framehdrlen + framebdylen;
+	if (xradio_ht40_api(hw_priv)) {
+		/* u16 type, u16 rate entry (firmware default), u32 length */
+		put_unaligned_le16(WSM_FRAME_TYPE_ARP_REPLY, &template_frame[0]);
+		put_unaligned_le16(0x00F0, &template_frame[2]);
+		put_unaligned_le32(framehdrlen + framebdylen, &template_frame[4]);
+	} else {
+		template_frame[0] = WSM_FRAME_TYPE_ARP_REPLY; /* Template frame type */
+		template_frame[1] = 0xFF; /* Rate to be fixed */
+		((u16 *)&template_frame[2])[0] = framehdrlen + framebdylen;
+	}
 
 	ret = WARN_ON(wsm_write_mib(hw_priv, WSM_MIB_ID_TEMPLATE_FRAME, \
-	                              template_frame, (framehdrlen+framebdylen+4),
+	                              template_frame, (framehdrlen+framebdylen+tmpl_hdr_len),
 	                              priv->if_id));
 	kfree(template_frame);
 exit_p:
