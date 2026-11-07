@@ -19,6 +19,7 @@
 #include "fwio.h"
 #include "hwio.h"
 #include "bh.h"
+#include "debugfs.h"
 #include "main.h"
 #include "sta.h"
 #include "ap.h"
@@ -610,6 +611,7 @@ int xradio_core_init(struct sdio_func* func)
 		goto err4;
 	}
 
+	xradio_debugfs_init(hw_priv);
 	return err;
 
 err4:
@@ -628,6 +630,7 @@ void xradio_core_deinit(struct sdio_func* func)
 {
 	struct xradio_common* hw_priv = sdio_get_drvdata(func);
 	if (hw_priv) {
+		xradio_debugfs_exit(hw_priv);
 		xradio_unregister_common(hw_priv->hw);
 		xradio_dev_deinit(hw_priv);
 		xradio_unregister_bh(hw_priv);

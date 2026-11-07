@@ -16,7 +16,8 @@ xradio_wlan-y := \
 	sdio.o \
 	pm.o \
 	ht.o \
-	p2p.o
+	p2p.o \
+	debugfs.o
 
 # Vendor feature switches of the imported driver (not Kconfig symbols).
 ccflags-y += -DMCAST_FWDING

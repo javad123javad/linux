@@ -222,6 +222,7 @@ struct xradio_common {
 	atomic_t			bh_suspend;
 	bool				bh_parked_by_sdio; /* sdio_suspend() parked bh */
 	struct task_struct		*bh_thread;
+	struct dentry			*debugfs_dir;
 	int				bh_error;
 	wait_queue_head_t		bh_wq;
 	wait_queue_head_t		bh_evt_wq;
