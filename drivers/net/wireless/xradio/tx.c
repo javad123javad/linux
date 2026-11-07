@@ -1153,8 +1153,7 @@ void xradio_tx_confirm_cb(struct xradio_common *hw_priv,
 		}
 		spin_unlock_bh(&priv->ps_state_lock);
 		spin_unlock(&priv->vif_lock);
-	} else if (!WARN_ON(xradio_queue_get_skb(
-			queue, arg->packetID, &skb, &txpriv))) {
+	} else if (!xradio_queue_get_skb(queue, arg->packetID, &skb, &txpriv)) {
 		struct ieee80211_tx_info *tx = IEEE80211_SKB_CB(skb);
 		struct ieee80211_hdr *frame = (struct ieee80211_hdr *)&skb->data[txpriv->offset];
 		int tx_count = arg->ackFailures;
@@ -1286,6 +1285,17 @@ rate_table_full:
 
 
 		xradio_queue_remove(queue, arg->packetID);
+	} else {
+		/*
+		 * The packet is gone from the queue (flushed on deauth, for
+		 * example) and the firmware confirmed it late. The vif lock
+		 * taken by xrwl_hwpriv_to_vifpriv() must still be dropped,
+		 * otherwise the next wsm_get_tx() spins on it forever.
+		 */
+		dev_dbg_ratelimited(hw_priv->pdev,
+				    "TX confirm for flushed packet 0x%08x\n",
+				    arg->packetID);
+		spin_unlock(&priv->vif_lock);
 	}
 }
 

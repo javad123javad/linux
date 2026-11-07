@@ -671,7 +671,7 @@ int xradio_queue_get_skb(struct xradio_queue *queue, u32 packetID,
 		WARN_ON(1);
 		ret = -EINVAL;
 	} else if (unlikely(item->generation != item_generation)) {
-		WARN_ON(1);
+		/* Already flushed (e.g. on deauth): a late TX confirm. */
 		ret = -ENOENT;
 	} else {
 		*skb = item->skb;
