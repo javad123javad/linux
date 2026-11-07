@@ -21,7 +21,11 @@ struct xradio_ht_oper {
 
 static inline int xradio_is_ht(const struct xradio_ht_oper *ht_oper)
 {
-	return ht_oper->channel_type != NL80211_CHAN_NO_HT;
+	/*
+	 * channel_type is never filled in (see xradio_bss_info_changed), so use
+	 * the peer's HT capabilities instead.
+	 */
+	return ht_oper->ht_cap.ht_supported;
 }
 
 static inline int xradio_ht_greenfield(const struct xradio_ht_oper *ht_oper)
