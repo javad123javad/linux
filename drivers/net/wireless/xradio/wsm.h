@@ -916,6 +916,7 @@ struct wsm_tx_ht40 {
 #define WSM_PHY_MODE_MODEM_A		BIT(1)	/* OFDM */
 #define WSM_PHY_MODE_MODEM_N		BIT(2)	/* HT */
 #define WSM_PHY_MODE_WIDTH_SHIFT	4	/* 0: 20 MHz, 2: 40 MHz */
+#define WSM_PHY_MODE_WIDTH_40		2
 #define WSM_PHY_MODE_PRI_CH_SHIFT	6
 #define WSM_PHY_MODE_BAND_SHIFT		8
 #define WSM_PHY_MODE_PREAMBLE_SHIFT	12

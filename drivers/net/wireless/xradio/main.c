@@ -112,6 +112,9 @@ static struct ieee80211_supported_band xradio_band_2ghz = {
 	.n_bitrates = xradio_g_rates_size,
 	.ht_cap = {
 		.cap = IEEE80211_HT_CAP_GRN_FLD |
+		       IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
+		       IEEE80211_HT_CAP_SGI_20 |
+		       IEEE80211_HT_CAP_SGI_40 |
 		       (1 << IEEE80211_HT_CAP_RX_STBC_SHIFT),
 		.ht_supported  = 1,
 		.ampdu_factor  = IEEE80211_HT_MAX_AMPDU_32K,

@@ -287,6 +287,7 @@ struct xradio_common {
 	struct ieee80211_low_level_stats stats;
 
 	struct xradio_ht_oper		ht_oper;
+	u16				join_phy_mode;	/* HT40 API PHY mode word used at join */
 	int				tx_burst_idx;
 
 	struct ieee80211_iface_limit		if_limits1[2];

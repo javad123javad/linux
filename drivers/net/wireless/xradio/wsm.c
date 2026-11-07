@@ -447,6 +447,26 @@ struct wsm_association_mode_ht40 {
 #define WSM_ASSOC_HT40_USE_BASIC_RATE_SET	BIT(1)
 #define WSM_ASSOC_HT40_USE_MPDU_START_SPACING	BIT(2)
 
+/*
+ * PHY mode word for the channel mac80211 is operating on: 20 or 40 MHz
+ * (the primary channel position follows the secondary channel offset).
+ */
+static u16 wsm_phy_mode_cur(struct xradio_common *hw_priv, u8 band)
+{
+	const struct cfg80211_chan_def *def = &hw_priv->hw->conf.chandef;
+	u16 mode = wsm_phy_mode_20mhz(band);
+
+	if (def->chan && def->width == NL80211_CHAN_WIDTH_40 &&
+	    def->chan == hw_priv->channel) {
+		mode |= WSM_PHY_MODE_WIDTH_40 << WSM_PHY_MODE_WIDTH_SHIFT;
+		/* secondary above (HT40+) = 1, below (HT40-) = 0 */
+		if (def->center_freq1 > def->chan->center_freq)
+			mode |= 1 << WSM_PHY_MODE_PRI_CH_SHIFT;
+	}
+	dev_dbg(hw_priv->pdev, "phy mode %04x (conf width %d)\n", mode, def->width);
+	return mode;
+}
+
 int wsm_set_association_mode(struct xradio_common *hw_priv,
 			     struct wsm_association_mode *arg, int if_id)
 {
@@ -466,9 +486,22 @@ int wsm_set_association_mode(struct xradio_common *hw_priv,
 		ht.flags |= WSM_ASSOC_HT40_USE_BASIC_RATE_SET;
 	if (arg->flags & WSM_ASSOCIATION_MODE_USE_MPDU_START_SPACING)
 		ht.flags |= WSM_ASSOC_HT40_USE_MPDU_START_SPACING;
-	ht.phy_mode = __cpu_to_le16(wsm_phy_mode_20mhz(band) |
-		(arg->preambleType << WSM_PHY_MODE_PREAMBLE_SHIFT) |
-		(arg->greenfieldMode ? WSM_PHY_MODE_GF : 0));
+	/*
+	 * The firmware wants the same width and primary channel as at join
+	 * time, even if mac80211 narrows the channel afterwards.
+	 */
+	ht.phy_mode = hw_priv->join_phy_mode ?: wsm_phy_mode_20mhz(band);
+	{
+		const struct ieee80211_sta_ht_cap *cap = &hw_priv->ht_oper.ht_cap;
+		bool w40 = hw_priv->hw->conf.chandef.width == NL80211_CHAN_WIDTH_40;
+
+		if (cap->cap & (w40 ? IEEE80211_HT_CAP_SGI_40 :
+				IEEE80211_HT_CAP_SGI_20))
+			ht.phy_mode |= WSM_PHY_MODE_SGI;
+	}
+	ht.phy_mode |= (arg->preambleType << WSM_PHY_MODE_PREAMBLE_SHIFT) |
+		(arg->greenfieldMode ? WSM_PHY_MODE_GF : 0);
+	ht.phy_mode = __cpu_to_le16(ht.phy_mode);
 	ht.mpduStartSpacing = arg->mpduStartSpacing;
 	ht.basicRateSet = arg->basicRateSet;
 	return wsm_write_mib(hw_priv, WSM_MIB_ID_SET_ASSOCIATION_MODE, &ht,
@@ -714,7 +747,8 @@ int wsm_join(struct xradio_common *hw_priv, struct wsm_join *arg,
 	wsm_cmd_lock(hw_priv);
 
 	if (xradio_ht40_api(hw_priv)) {
-		WSM_PUT16(buf, wsm_phy_mode_20mhz(arg->band));
+		hw_priv->join_phy_mode = wsm_phy_mode_cur(hw_priv, arg->band);
+		WSM_PUT16(buf, hw_priv->join_phy_mode);
 		WSM_PUT16(buf, arg->channelNumber);
 		WSM_PUT(buf, &arg->bssid[0], sizeof(arg->bssid));
 		WSM_PUT16(buf, arg->atimWindow);
