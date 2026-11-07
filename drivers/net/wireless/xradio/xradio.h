@@ -220,6 +220,7 @@ struct xradio_common {
 	atomic_t			bh_tx;
 	atomic_t			bh_term;
 	atomic_t			bh_suspend;
+	bool				bh_parked_by_sdio; /* sdio_suspend() parked bh */
 	struct task_struct		*bh_thread;
 	int				bh_error;
 	wait_queue_head_t		bh_wq;

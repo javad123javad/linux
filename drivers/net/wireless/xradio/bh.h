@@ -18,6 +18,14 @@
 
 #define SDIO_BLOCK_SIZE (528)
 
+/* bh thread suspend states (hw_priv->bh_suspend) */
+enum xradio_bh_pm_state {
+	XRADIO_BH_RESUMED = 0,
+	XRADIO_BH_SUSPEND,
+	XRADIO_BH_SUSPENDED,
+	XRADIO_BH_RESUME,
+};
+
 int xradio_register_bh(struct xradio_common *hw_priv);
 void xradio_unregister_bh(struct xradio_common *hw_priv);
 void xradio_irq_handler(struct xradio_common *hw_priv);

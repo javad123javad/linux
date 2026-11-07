@@ -21,6 +21,7 @@
 #include "xradio.h"
 #include "sdio.h"
 #include "main.h"
+#include "bh.h"
 
 /* sdio vendor id and device id*/
 #define SDIO_VENDOR_ID_XRADIO 0x0020
@@ -220,18 +221,60 @@ static void sdio_remove(struct sdio_func *func)
 
 static int sdio_suspend(struct device *dev)
 {
-	int ret = 0;
-	/*
 	struct sdio_func *func = dev_to_sdio_func(dev);
+	struct xradio_common *hw_priv = sdio_get_drvdata(func);
+	int ret;
+
+	/*
+	 * The bh thread is not freezable and polls the chip over SDIO every
+	 * HZ/30. Park it before the MMC card/host suspend, otherwise it ends up
+	 * owning the host across suspend and mmc_sdio_resume() blocks forever
+	 * in mmc_claim_host(). With WoWLAN, mac80211's suspend
+	 * (xradio_wow_suspend()) has parked it already and its resume
+	 * releases it: only undo what we did here.
+	 */
+	/* A resume still being taken over by the bh thread: let it finish. */
+	if (hw_priv && atomic_read(&hw_priv->bh_suspend) == XRADIO_BH_RESUME &&
+	    !wait_event_timeout(hw_priv->bh_evt_wq, hw_priv->bh_error ||
+				atomic_read(&hw_priv->bh_suspend) ==
+				XRADIO_BH_RESUMED, HZ)) {
+		dev_err(dev, "bh thread did not resume, cannot park it\n");
+		return -EBUSY;
+	}
+
+	if (hw_priv && !hw_priv->bh_error &&
+	    atomic_read(&hw_priv->bh_suspend) == XRADIO_BH_RESUMED) {
+		ret = xradio_bh_suspend(hw_priv);
+		if (ret && !hw_priv->bh_error) {
+			dev_err(dev, "bh thread did not park for suspend: %d\n",
+				ret);
+			xradio_bh_resume(hw_priv);
+			return -EBUSY;
+		}
+		hw_priv->bh_parked_by_sdio = !ret;
+	}
+
+	/* Keep the chip (and its firmware) powered across suspend. */
 	ret = sdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);
-	if (ret)
-		sbus_printk(XRADIO_DBG_ERROR, "set MMC_PM_KEEP_POWER error\n");
-	*/
+	if (ret) {
+		dev_err(dev, "set MMC_PM_KEEP_POWER failed: %d\n", ret);
+		if (hw_priv && hw_priv->bh_parked_by_sdio) {
+			hw_priv->bh_parked_by_sdio = false;
+			xradio_bh_resume(hw_priv);
+		}
+	}
 	return ret;
 }
 
 static int sdio_resume(struct device *dev)
 {
+	struct xradio_common *hw_priv = sdio_get_drvdata(dev_to_sdio_func(dev));
+
+	if (hw_priv && hw_priv->bh_parked_by_sdio) {
+		hw_priv->bh_parked_by_sdio = false;
+		if (xradio_bh_resume(hw_priv))
+			dev_warn(dev, "bh thread did not resume\n");
+	}
 	return 0;
 }
 

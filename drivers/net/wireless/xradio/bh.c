@@ -26,13 +26,6 @@
 #define PIGGYBACK_CTRL_REG	(2)
 #define EFFECTIVE_BUF_SIZE	(MAX_SZ_RD_WR_BUFFERS - PIGGYBACK_CTRL_REG)
 
-/* Suspend state privates */
-enum xradio_bh_pm_state {
-	XRADIO_BH_RESUMED = 0,
-	XRADIO_BH_SUSPEND,
-	XRADIO_BH_SUSPENDED,
-	XRADIO_BH_RESUME,
-};
 typedef int (*xradio_wsm_handler)(struct xradio_common *hw_priv, u8 *data, size_t size);
 
 #ifdef MCAST_FWDING
@@ -790,7 +783,16 @@ static int xradio_bh(void *arg)
 			  //}
 			  //continue;
 			  //}
-		} else if (suspend) {
+		} else if (suspend == XRADIO_BH_RESUME) {
+			/*
+			 * Resume requested before this thread parked (the park
+			 * timed out): there is nothing to undo, just report
+			 * that the thread runs, or later parks would be skipped.
+			 */
+			atomic_cmpxchg(&hw_priv->bh_suspend, XRADIO_BH_RESUME,
+				       XRADIO_BH_RESUMED);
+			wake_up(&hw_priv->bh_evt_wq);
+		} else if (suspend == XRADIO_BH_SUSPEND) {
 			dev_dbg(hw_priv->pdev, "Host suspend request.\n");
 			/* Check powersave setting again. */
 			if (hw_priv->powersave_enabled) {
@@ -800,8 +802,14 @@ static int xradio_bh(void *arg)
 				hw_priv->device_can_sleep = true;
 			}
 
-			/* bh thread go to suspend. */
-			atomic_set(&hw_priv->bh_suspend, XRADIO_BH_SUSPENDED);
+			/*
+			 * bh thread go to suspend, unless the request was
+			 * withdrawn meanwhile (the park timed out and resume
+			 * was requested): then handle that on the next loop.
+			 */
+			if (atomic_cmpxchg(&hw_priv->bh_suspend, XRADIO_BH_SUSPEND,
+					   XRADIO_BH_SUSPENDED) != XRADIO_BH_SUSPEND)
+				continue;
 			wake_up(&hw_priv->bh_evt_wq);
 			status = wait_event_interruptible(hw_priv->bh_wq,
 					XRADIO_BH_RESUME == atomic_read(&hw_priv->bh_suspend));
@@ -812,12 +820,16 @@ static int xradio_bh(void *arg)
 				break;
 			}
 			dev_dbg(hw_priv->pdev, "Host resume.\n");
-			atomic_set(&hw_priv->bh_suspend, XRADIO_BH_RESUMED);
+			atomic_cmpxchg(&hw_priv->bh_suspend, XRADIO_BH_RESUME,
+				       XRADIO_BH_RESUMED);
 			wake_up(&hw_priv->bh_evt_wq);
 		}
 	} /* for (;;)*/
 
 	dev_err(hw_priv->pdev, "bh thread exiting\n");
+	/* Nothing services the chip any more: let waiters and suspend know. */
+	hw_priv->bh_error = 1;
+	wake_up(&hw_priv->bh_evt_wq);
 
 	return 0;
 }
