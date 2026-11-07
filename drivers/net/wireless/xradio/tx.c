@@ -1097,6 +1097,22 @@ drop:
 	return;
 }
 
+/* mac80211 TX rate flags of a HT40 API rate entry */
+static u8 xradio_entry_to_rc_flags(u16 e, u8 ht_flags)
+{
+	u8 f = 0;
+
+	if ((e >> WSM_RATE_ENTRY_MODEM_SHIFT) == WSM_RATE_ENTRY_MODEM_HT)
+		f |= ht_flags;
+	if (((e >> WSM_RATE_ENTRY_BW_SHIFT) & 0x3) == WSM_RATE_ENTRY_BW_40M)
+		f |= IEEE80211_TX_RC_40_MHZ_WIDTH;
+	if (e & WSM_RATE_ENTRY_F_SGI)
+		f |= IEEE80211_TX_RC_SHORT_GI;
+	if (e & WSM_RATE_ENTRY_F_SHORT_PRE)
+		f |= IEEE80211_TX_RC_USE_SHORT_PREAMBLE;
+	return f;
+}
+
 void xradio_tx_confirm_cb(struct xradio_common *hw_priv,
 			  struct wsm_tx_confirm *arg)
 {
@@ -1227,8 +1243,53 @@ void xradio_tx_confirm_cb(struct xradio_common *hw_priv,
 			//}
 		}
 
+		/*
+		 * HT40 API: the firmware reports whole rate entries (with
+		 * bandwidth and guard interval), keep them as they are so
+		 * that minstrel sees what was really used.  The entries
+		 * carry the failed attempts only; add the successful one.
+		 */
+		if (xradio_ht40_api(hw_priv)) {
+			bool found = false;
+
+			for (i = 0; i < 6 && rate_num < IEEE80211_TX_MAX_RATES; i++) {
+				u16 e = arg->rateTryEntry[i];
+				struct ieee80211_tx_rate *r = &tx->status.rates[rate_num];
+				s8 idx;
+
+				if (((e >> WSM_RATE_ENTRY_INDEX_SHIFT) & 0xf) ==
+				    WSM_RATE_ENTRY_INDEX_DEFAULT)
+					break;
+				idx = xradio_get_rate_idx_2g(wsm_rate_entry_to_index(e));
+				if (idx < 0)
+					continue;
+				r->idx = idx;
+				r->count = e & 0xf;
+				r->flags = xradio_entry_to_rc_flags(e, ht_flags);
+				if (!arg->status && !found &&
+				    (e & 0xfff0) == (arg->txedRateEntry & 0xfff0)) {
+					r->count++;
+					found = true;
+				}
+				rate_num++;
+			}
+			if (!arg->status && !found && rate_num < IEEE80211_TX_MAX_RATES) {
+				struct ieee80211_tx_rate *r = &tx->status.rates[rate_num];
+				s8 idx = xradio_get_rate_idx_2g(arg->txedRate);
+
+				if (idx >= 0) {
+					r->idx = idx;
+					r->count = 1;
+					r->flags = xradio_entry_to_rc_flags(arg->txedRateEntry,
+									    ht_flags);
+					rate_num++;
+				}
+			}
+			success_idx = -1;
+		}
+
 		//each nibble of rate_try contains the retries per hw_idx
-		for(i = 2; i >= 0; i--) {
+		for (i = 2; i >= 0 && !xradio_ht40_api(hw_priv); i--) {
 			u8 hw_idx, retries;
 			s8 nibble, txed_idx;
 			if(likely(!arg->rate_try[i])) continue;

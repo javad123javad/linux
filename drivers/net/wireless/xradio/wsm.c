@@ -634,7 +634,8 @@ static int wsm_tx_confirm(struct xradio_common *hw_priv,
 		 * Rate entries instead of rate indices; translate them into
 		 * the old form (retries per rate index, 4 bits each).
 		 */
-		tx_confirm.txedRate = wsm_rate_entry_to_index(WSM_GET16(buf));
+		tx_confirm.txedRateEntry = WSM_GET16(buf);
+		tx_confirm.txedRate = wsm_rate_entry_to_index(tx_confirm.txedRateEntry);
 		tx_confirm.ackFailures = WSM_GET8(buf);
 		tx_confirm.flags = WSM_GET8(buf);
 		memset(tx_confirm.rate_try, 0, sizeof(tx_confirm.rate_try));
@@ -642,6 +643,8 @@ static int wsm_tx_confirm(struct xradio_common *hw_priv,
 			u16 entry = WSM_GET16(buf);
 			u8 idx = wsm_rate_entry_to_index(entry);
 			u32 tries, shift;
+
+			tx_confirm.rateTryEntry[i] = entry;
 
 			if (idx >= 24)		/* end of list / unused */
 				continue;

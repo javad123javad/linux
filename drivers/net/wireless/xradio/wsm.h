@@ -829,6 +829,10 @@ struct wsm_tx_confirm {
 	//rate feed back, add by yangfh
 	/* [out] */ u32 rate_try[3];
 
+	/* HT40 API (XR829): the firmware's rate entries, as reported */
+	/* [out] */ u16 txedRateEntry;
+	/* [out] */ u16 rateTryEntry[6];
+
 	/* The total time in microseconds that the frame spent in */
 	/* the WLAN device before transmission as completed. */
 	/* [out] */ u32 mediaDelay;
