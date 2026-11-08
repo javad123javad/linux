@@ -1011,7 +1011,7 @@ int wsm_start(struct xradio_common *hw_priv, const struct wsm_start *arg,
 	wsm_cmd_lock(hw_priv);
 
 	if (xradio_ht40_api(hw_priv)) {
-		WSM_PUT16(buf, wsm_phy_mode_20mhz(arg->band));
+		WSM_PUT16(buf, wsm_phy_mode_cur(hw_priv, arg->band));
 		WSM_PUT16(buf, arg->channelNumber);
 		WSM_PUT32(buf, arg->CTWindow);
 		WSM_PUT32(buf, arg->beaconInterval);
