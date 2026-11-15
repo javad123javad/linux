@@ -33,6 +33,7 @@ properties:
       - items:
           - enum:
               - allwinner,sun20i-d1-rtc
+              - allwinner,sun50i-a100-rtc
               - allwinner,sun55i-a523-rtc
               - allwinner,sun60i-a733-rtc
           - const: allwinner,sun50i-r329-rtc
@@ -135,7 +136,36 @@ allOf:
       properties:
         compatible:
           contains:
+            const: allwinner,sun50i-a100-rtc
+
+    then:
+      properties:
+        clocks:
+          minItems: 2
+          items:
+            - description: Bus clock for register access
+            - description: 24 MHz oscillator
+            - description: External 32768 Hz oscillator
+
+        clock-names:
+          minItems: 2
+          items:
+            - const: bus
+            - const: hosc
+            - const: ext-osc32k
+
+      required:
+        - clocks
+        - clock-names
+
+  - if:
+      properties:
+        compatible:
+          contains:
             const: allwinner,sun50i-r329-rtc
+          not:
+            contains:
+              const: allwinner,sun50i-a100-rtc
 
     then:
       properties:
