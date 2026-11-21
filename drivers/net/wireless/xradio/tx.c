@@ -659,16 +659,23 @@ xradio_tx_h_align(struct xradio_vif *priv, struct xradio_txinfo *t,
 	return 0;
 }
 
+/*
+ * The firmware negotiates block ack sessions itself, so mac80211's
+ * (unprotected) BACK frames are dropped. On an MFP link the AP's ADDBA
+ * requests are protected; the firmware does not process those and hands
+ * them to mac80211, whose answer (a decline, see xradio_ampdu_action())
+ * must reach the AP or it keeps asking and delays downlink traffic.
+ * A protected frame carries the CCMP IV before the action category.
+ */
 static int
 xradio_tx_h_action(struct xradio_vif *priv, struct xradio_txinfo *t)
 {
-	struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)t->hdr;
-
-	if (ieee80211_is_action(t->hdr->frame_control) &&
-			mgmt->u.action.category == WLAN_CATEGORY_BACK)
-		return 1;
-	else
+	if (!ieee80211_is_action(t->hdr->frame_control) ||
+	    ieee80211_has_protected(t->hdr->frame_control))
 		return 0;
+	if (t->skb->len <= t->hdrlen)
+		return 0;
+	return t->skb->data[t->hdrlen] == WLAN_CATEGORY_BACK;
 }
 
 /* Add WSM header */

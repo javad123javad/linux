@@ -604,12 +604,45 @@ void xradio_bss_info_changed(struct ieee80211_hw *dev,
 #else
 			WARN_ON(wsm_set_beacon_wakeup_period(hw_priv, priv->join_dtim_period, 0, priv->if_id));
 #endif
-			if (priv->htcap) {
-				wsm_lock_tx(hw_priv);
-				/* Statically enabling block ack for TX/RX */
-				WARN_ON(wsm_set_block_ack_policy(hw_priv, hw_priv->ba_tid_mask,
-				                                  hw_priv->ba_tid_mask, priv->if_id));
-				wsm_unlock_tx(hw_priv);
+			{
+				struct wsm_protected_mgmt_policy mgmt_policy = { };
+				struct ieee80211_sta *ap_sta;
+				bool mfp = false;
+
+				rcu_read_lock();
+				ap_sta = ieee80211_find_sta(priv->vif, priv->vif->bss_conf.bssid);
+				if (ap_sta)
+					mfp = ap_sta->mfp;
+				rcu_read_unlock();
+
+				/*
+				 * With the policy off the firmware silently drops
+				 * protected management frames (ADDBA, SA Query);
+				 * with it on it decrypts them and passes them up.
+				 * Unprotected ones still go up so mac80211 can
+				 * drop them itself; BIP stays in mac80211.
+				 */
+				if (mfp) {
+					mgmt_policy.protectedMgmtEnable = 1;
+					mgmt_policy.unprotectedMgmtFramesAllowed = 1;
+					mgmt_policy.encryptionForAuthFrame = 1;
+				}
+				WARN_ON(wsm_set_protected_mgmt_policy(hw_priv, &mgmt_policy,
+								      priv->if_id));
+
+				if (priv->htcap) {
+					wsm_lock_tx(hw_priv);
+					/*
+					 * Statically enabling block ack for TX/RX. The
+					 * firmware cannot set up a TX session on an
+					 * MFP link (the AP's ADDBA response is
+					 * protected), so do not let it try.
+					 */
+					WARN_ON(wsm_set_block_ack_policy(hw_priv,
+							mfp ? 0 : hw_priv->ba_tid_mask,
+							hw_priv->ba_tid_mask, priv->if_id));
+					wsm_unlock_tx(hw_priv);
+				}
 			}
 
 			if (priv->vif->p2p) {
@@ -920,6 +953,15 @@ int xradio_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 
 	switch (params->action) {
 	case IEEE80211_AMPDU_RX_START:
+		/*
+		 * Only sessions the firmware negotiated itself deliver
+		 * A-MPDU data. With MFP the ADDBA request is protected and
+		 * the firmware leaves it to mac80211; a session accepted
+		 * here is unknown to the firmware, which then drops all
+		 * aggregated data. Decline it.
+		 */
+		ret = (params->sta && params->sta->mfp) ? -EOPNOTSUPP : 0;
+		break;
 	case IEEE80211_AMPDU_RX_STOP:
 		/* Just return OK to mac80211 */
 		ret = 0;
