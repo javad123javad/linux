@@ -16,11 +16,19 @@
 
 #include "xradio.h"
 #include <linux/mmc/sdio_func.h>
+#include <linux/module.h>
 
 #include "fwio.h"
 #include "hwio.h"
 #include "bh.h"
 #include "sdio.h"
+
+MODULE_FIRMWARE("xr819/boot_xr819.bin");
+MODULE_FIRMWARE("xr819/fw_xr819.bin");
+MODULE_FIRMWARE("xr819/sdd_xr819.bin");
+MODULE_FIRMWARE("xr829/boot_xr829.bin");
+MODULE_FIRMWARE("xr829/fw_xr829.bin");
+MODULE_FIRMWARE("xr829/sdd_xr829.bin");
 
 /* Macroses are local. */
 #define APB_WRITE(reg, val) \
