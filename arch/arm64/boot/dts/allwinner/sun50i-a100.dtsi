@@ -119,9 +119,11 @@
 			reg = <0x01800000 0x80000>, <0x07001000 0x40>;
 			reg-names = "gpu", "ppu";
 			interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ccu CLK_GPU>, <&ccu CLK_BUS_GPU>;
-			clock-names = "core", "bus";
-			resets = <&ccu RST_BUS_GPU>;
+			clocks = <&ccu CLK_GPU>, <&ccu CLK_BUS_GPU>,
+				 <&r_ccu CLK_R_APB1_PPU>;
+			clock-names = "core", "bus", "ppu";
+			resets = <&ccu RST_BUS_GPU>, <&r_ccu RST_R_APB1_PPU>;
+			reset-names = "gpu", "ppu";
 			status = "disabled";
 		};
 
