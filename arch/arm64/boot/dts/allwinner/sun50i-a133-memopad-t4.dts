@@ -309,6 +309,8 @@
 };
 
 &dsi {
+	pinctrl-names = "default";
+	pinctrl-0 = <&dsi0_4lane_pins>;
 	status = "okay";
 
 	panel@0 {

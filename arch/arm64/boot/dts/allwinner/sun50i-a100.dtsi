@@ -5,6 +5,7 @@
 
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/clock/sun8i-de2.h>
+#include <dt-bindings/clock/sun8i-tcon-top.h>
 #include <dt-bindings/clock/sun50i-a100-ccu.h>
 #include <dt-bindings/clock/sun50i-a100-r-ccu.h>
 #include <dt-bindings/reset/sun8i-de2.h>
@@ -261,6 +262,14 @@
 				pins = "PH0", "PH1", "PH2", "PH3", "PH4",
 				       "PH5", "PH6", "PH7", "PH9", "PH10";
 				function = "emac0";
+				drive-strength = <40>;
+			};
+
+			/omit-if-no-ref/
+			dsi0_4lane_pins: dsi0-4lane-pins {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4",
+				       "PD5", "PD6", "PD7", "PD8", "PD9";
+				function = "dsi0";
 				drive-strength = <40>;
 			};
 
@@ -640,7 +649,8 @@
 			compatible = "allwinner,sun50i-a100-mipi-dsi";
 			reg = <0x06504000 0x1000>;
 			interrupts = <GIC_SPI 68 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ccu CLK_BUS_MIPI_DSI>, <&ccu CLK_MIPI_DSI>;
+			clocks = <&ccu CLK_BUS_MIPI_DSI>,
+				 <&tcon_top CLK_TCON_TOP_DSI>;
 			clock-names = "bus", "mod";
 			resets = <&ccu RST_BUS_MIPI_DSI>;
 			phys = <&dphy>;
@@ -670,8 +680,10 @@
 		tcon_top: tcon-top@6510000 {
 			compatible = "allwinner,sun50i-a100-tcon-top";
 			reg = <0x06510000 0x1000>;
-			clocks = <&ccu CLK_BUS_DPSS_TOP0>;
-			clock-names = "bus";
+			clocks = <&ccu CLK_BUS_DPSS_TOP0>,
+				 <&ccu CLK_MIPI_DSI>;
+			clock-names = "bus", "dsi";
+			clock-output-names = "tcon-top-dsi";
 			resets = <&ccu RST_BUS_DPSS_TOP0>;
 			#clock-cells = <1>;
 
