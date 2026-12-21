@@ -340,7 +340,7 @@ static const struct sun8i_tcon_top_quirks sun20i_d1_tcon_top_quirks = {
 };
 
 static const struct sun8i_tcon_top_quirks sun50i_a100_tcon_top_quirks = {
-	/* TODO DSI support */
+	.has_dsi	= true,
 };
 
 static const struct sun8i_tcon_top_quirks sun50i_h6_tcon_top_quirks = {

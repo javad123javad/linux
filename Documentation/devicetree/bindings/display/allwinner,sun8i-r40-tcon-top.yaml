@@ -191,10 +191,16 @@ allOf:
         clocks:
           items:
             - description: The TCON TOP interface clock
+            - description: The MIPI DSI clock
 
         clock-names:
           items:
             - const: bus
+            - const: dsi
+
+        clock-output-names:
+          items:
+            - description: MIPI DSI clock output
 
   - if:
       properties:
