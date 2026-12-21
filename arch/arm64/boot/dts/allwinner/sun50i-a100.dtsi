@@ -114,6 +114,17 @@
 		#size-cells = <1>;
 		ranges = <0 0 0 0x3fffffff>;
 
+		gpu: gpu@1800000 {
+			compatible = "allwinner,sun50i-a100-gpu";
+			reg = <0x01800000 0x80000>, <0x07001000 0x40>;
+			reg-names = "gpu", "ppu";
+			interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_GPU>, <&ccu CLK_BUS_GPU>;
+			clock-names = "core", "bus";
+			resets = <&ccu RST_BUS_GPU>;
+			status = "disabled";
+		};
+
 		syscon: syscon@3000000 {
 			compatible = "allwinner,sun50i-a100-system-control",
 				     "allwinner,sun50i-a64-system-control";

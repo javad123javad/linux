@@ -216,6 +216,11 @@
 	regulator-name = "vdd-usb-cpus";	/* reference */
 };
 
+&gpu {
+	gpu-supply = <&reg_dcdc4>;
+	status = "okay";
+};
+
 &reg_dcdc4 {
 	regulator-always-on;
 	regulator-min-microvolt = <950000>;
