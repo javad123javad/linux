@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Allwinner A133 tablet board (vendor firmware "Arknikko Memopad_T4")
+ * 2 GiB LPDDR3, 32 GiB eMMC, 10.1" 800x1280 MIPI-DSI panel, AXP803 PMIC.
+ *
+ * Pins, buses and addresses below come from the device tree shipped in the
+ * vendor boot image. Rail voltages marked "reference" were not read from
+ * this board and follow the Liontron H-A133L design; check them.
+ */
+
+/dts-v1/;
+
+#include "sun50i-a100.dtsi"
+#include "sun50i-a100-cpu-opp.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pwm/pwm.h>
+
+/ {
+	model = "Arknikko Memopad T4";
+	compatible = "arknikko,memopad-t4", "allwinner,sun50i-a100";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 20000 0>;		/* 50 kHz, PD23 */
+		enable-gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>; /* PB8 */
+		brightness-levels = <0 8 16 32 64 96 128 160 192 224 255>;
+		default-brightness-level = <8>;
+	};
+
+	reg_vcc5v: vcc5v {
+		/* board wide 5V supply (reference) */
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-5v";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+	};
+
+	reg_usb1_vbus: regulator-usb1-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb1-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&reg_vcc5v>;
+		enable-active-high;
+		gpio = <&r_pio 0 8 GPIO_ACTIVE_HIGH>; /* PL8 */
+	};
+};
+
+&cpu0 {
+	cpu-supply = <&reg_dcdc2>;
+};
+
+&ehci0 {
+	status = "okay";
+};
+
+&ehci1 {
+	status = "okay";
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_ph_pins>;
+	status = "okay";
+
+	/*
+	 * The chip is a Silead GSL3676, which has no compatible of its own.
+	 * "silead,gsl3670" is the nearest one; the driver only loads the
+	 * board's firmware (gsl3676-memopad-t4.fw) and reads touch points.
+	 */
+	touchscreen@40 {
+		compatible = "silead,gsl3670";
+		reg = <0x40>;
+		interrupt-parent = <&pio>;
+		interrupts = <7 9 IRQ_TYPE_EDGE_FALLING>; /* PH9 */
+		power-gpios = <&pio 7 10 GPIO_ACTIVE_HIGH>; /* PH10, wake */
+		avdd-supply = <&reg_ldo_io0>;
+		vddio-supply = <&reg_ldo_io0>;
+		firmware-name = "gsl3676-memopad-t4.fw";
+		touchscreen-size-x = <800>;
+		touchscreen-size-y = <1280>;
+		touchscreen-inverted-x;
+		touchscreen-inverted-y;
+		silead,max-fingers = <5>;
+	};
+};
+
+&i2c1 {
+	/*
+	 * SC7A20 accelerometer at 0x19 (LIS2DH compatible), found fitted on
+	 * the board. The STK3x1x light sensor (0x48) and MIR3DA (0x27) in the
+	 * vendor tree are not fitted.
+	 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_ph_pins>;
+	status = "okay";
+
+	accelerometer@19 {
+		compatible = "silan,sc7a20";
+		reg = <0x19>;
+		vdd-supply = <&reg_dcdc1>;
+		interrupt-parent = <&pio>;
+		interrupts = <7 11 IRQ_TYPE_EDGE_RISING>; /* PH11 */
+	};
+};
+
+&mmc0 {
+	vmmc-supply = <&reg_dcdc1>;
+	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
+	bus-width = <4>;
+	status = "okay";
+};
+
+&mmc2 {
+	vmmc-supply = <&reg_dcdc1>;
+	vqmmc-supply = <&reg_eldo1>;
+	cap-mmc-hw-reset;
+	non-removable;
+	bus-width = <8>;
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+	status = "okay";
+};
+
+&ohci0 {
+	status = "okay";
+};
+
+&ohci1 {
+	status = "okay";
+};
+
+&pio {
+	vcc-pb-supply = <&reg_dcdc1>;
+	vcc-pc-supply = <&reg_eldo1>;
+	vcc-pf-supply = <&reg_dcdc1>;
+	vcc-ph-supply = <&reg_dcdc1>;
+
+	i2c0_ph_pins: i2c0-ph-pins {
+		pins = "PH0", "PH1";
+		function = "i2c0";
+	};
+
+	i2c1_ph_pins: i2c1-ph-pins {
+		pins = "PH2", "PH3";
+		function = "i2c1";
+	};
+};
+
+&r_i2c0 {
+	status = "okay";
+
+	axp803: pmic@34 {
+		compatible = "x-powers,axp803";
+		reg = <0x34>;
+		interrupt-parent = <&r_intc>;
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+	};
+};
+
+#include "axp803.dtsi"
+
+&ac_power_supply {
+	status = "okay";
+};
+
+&reg_aldo1 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-codec-avcc";	/* reference */
+};
+
+&reg_aldo2 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-dram-1";		/* reference */
+};
+
+&reg_aldo3 {
+	regulator-always-on;
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-name = "vcc-usb-pl";		/* reference */
+};
+
+&reg_dcdc1 {
+	regulator-always-on;
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-name = "vcc-io-usb-pd-emmc";	/* 3.3 V read from the PMIC */
+};
+
+&reg_dcdc2 {
+	regulator-always-on;
+	regulator-min-microvolt = <810000>;
+	regulator-max-microvolt = <1200000>;
+	regulator-name = "vdd-cpux";
+};
+
+&reg_dcdc3 {
+	regulator-always-on;
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <900000>;
+	regulator-name = "vdd-usb-cpus";	/* reference */
+};
+
+&reg_dcdc4 {
+	regulator-always-on;
+	regulator-min-microvolt = <950000>;
+	regulator-max-microvolt = <950000>;
+	regulator-name = "vdd-sys";		/* reference */
+};
+
+&reg_dcdc5 {
+	regulator-always-on;
+	/*
+	 * Must stay at 1.28 V: the DRAM runs from this rail and 1.24 V
+	 * resets the board (found while bringing up the SPL).
+	 */
+	regulator-min-microvolt = <1280000>;
+	regulator-max-microvolt = <1280000>;
+	regulator-name = "vcc-dram";
+};
+
+/* DCDC6 unused */
+
+&reg_dldo1 {
+	/* Wi-Fi and Bluetooth module (XR829) supply, from the vendor tree */
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-name = "vcc-wifi";
+};
+
+&reg_eldo1 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-pc-emmc";		/* reference */
+};
+
+&reg_ldo_io0 {
+	/* Touch controller supply: 3.3 V, from the vendor tree (ctp-supply) */
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-name = "vcc-ctp";
+	status = "okay";
+};
+
+&reg_eldo3 {
+	/* LCD supply, from the vendor tree; voltage not read */
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-lcd";
+};
+
+&reg_fldo1 {
+	regulator-always-on;
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <900000>;
+	regulator-name = "vdd-cpus-usb";	/* reference */
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+&usb_otg {
+	/* vendor tree: OTG with ID pin on PH8, VBUS driven by the PMIC */
+	dr_mode = "otg";
+	status = "okay";
+};
+
+&usbphy {
+	usb0_id_det-gpios = <&pio 7 8 GPIO_ACTIVE_HIGH>; /* PH8 */
+	usb0_vbus_power-supply = <&usb_power_supply>;
+	usb0_vbus-supply = <&reg_drivevbus>;
+	usb1_vbus-supply = <&reg_usb1_vbus>;
+	status = "okay";
+};
+
+&usb_power_supply {
+	status = "okay";
+};
+
+&reg_drivevbus {
+	regulator-name = "usb0-vbus";
+	status = "okay";
+};
+
+&de {
+	status = "okay";
+};
+
+&dphy {
+	status = "okay";
+};
+
+&dsi {
+	status = "okay";
+
+	panel@0 {
+		compatible = "feixin,k101-im2qa04";
+		reg = <0>;
+		power-supply = <&reg_dc1sw>;
+		iovcc-supply = <&reg_eldo3>;
+		reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>; /* PD22 */
+		backlight = <&backlight>;
+	};
+};
+
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pd_pin>;
+	status = "okay";
+};
+
+&reg_dc1sw {
+	regulator-name = "vcc-lcd-dc1sw";
+};
+
+&tcon_lcd0 {
+	status = "okay";
+};
