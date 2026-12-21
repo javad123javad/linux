@@ -595,10 +595,10 @@
 		};
 
 		pwm: pwm@300a000 {
-			compatible = "allwinner,sun50i-h6-pwm";
+			compatible = "allwinner,sun50i-a100-pwm";
 			reg = <0x0300a000 0x400>;
-			clocks = <&dcxo24M>, <&ccu CLK_BUS_PWM>;
-			clock-names = "mod", "bus";
+			clocks = <&ccu CLK_BUS_PWM>, <&dcxo24M>;
+			clock-names = "bus", "hosc";
 			resets = <&ccu RST_BUS_PWM>;
 			#pwm-cells = <3>;
 			status = "disabled";
