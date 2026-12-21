@@ -45,6 +45,8 @@ struct ili9881c_desc {
 	const unsigned long mode_flags;
 	u8 default_address_mode;
 	unsigned int lanes;
+	unsigned int reset_assert_ms;
+	unsigned int reset_settle_ms;
 };
 
 struct ili9881c {
@@ -2253,10 +2255,10 @@ static int ili9881c_prepare(struct drm_panel *panel)
 
 	/* And reset it */
 	gpiod_set_value_cansleep(ctx->reset, 1);
-	msleep(20);
+	msleep(ctx->desc->reset_assert_ms ?: 20);
 
 	gpiod_set_value_cansleep(ctx->reset, 0);
-	msleep(20);
+	msleep(ctx->desc->reset_settle_ms ?: 20);
 
 	for (i = 0; i < ctx->desc->init_length; i++) {
 		const struct ili9881c_instr *instr = &ctx->desc->init[i];
@@ -2847,6 +2849,8 @@ static const struct ili9881c_desc k101_im2qa04_desc = {
 	.mode = &k101_im2qa04_default_mode,
 	.mode_flags = MIPI_DSI_MODE_VIDEO_SYNC_PULSE,
 	.lanes = 4,
+	.reset_assert_ms = 50,
+	.reset_settle_ms = 120,
 };
 
 static const struct ili9881c_desc kd050hdfia020_desc = {
