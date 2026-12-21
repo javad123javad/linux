@@ -748,6 +748,18 @@ config PWM_SUN4I
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-sun4i.
 
+config PWM_SUN50I_A100
+	tristate "Allwinner A100/A133 PWM support"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on HAS_IOMEM && COMMON_CLK
+	help
+	  Generic PWM framework driver for the PWM controller of the
+	  Allwinner A100 and A133 SoCs, which uses a different register
+	  layout from the one handled by the PWM_SUN4I driver.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called pwm-sun50i-a100.
+
 config PWM_SUNPLUS
 	tristate "Sunplus PWM support"
 	depends on ARCH_SUNPLUS || COMPILE_TEST
