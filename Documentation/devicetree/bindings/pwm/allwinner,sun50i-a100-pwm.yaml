@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/pwm/allwinner,sun50i-a100-pwm.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner A100/A133 PWM controller
+
+maintainers:
+  - Javad Rahimipetroudi <javad321javad@gmail.com>
+
+description:
+  Eight-channel PWM controller of the Allwinner A100 and A133 SoCs. Its
+  register layout differs from the controller handled by
+  allwinner,sun4i-a10-pwm.
+
+allOf:
+  - $ref: pwm.yaml#
+
+properties:
+  compatible:
+    const: allwinner,sun50i-a100-pwm
+
+  reg:
+    maxItems: 1
+
+  "#pwm-cells":
+    const: 3
+
+  clocks:
+    items:
+      - description: Bus clock
+      - description: 24 MHz oscillator, used as PWM clock source
+
+  clock-names:
+    items:
+      - const: bus
+      - const: hosc
+
+  resets:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - "#pwm-cells"
+  - clocks
+  - clock-names
+  - resets
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/sun50i-a100-ccu.h>
+    #include <dt-bindings/reset/sun50i-a100-ccu.h>
+
+    pwm@300a000 {
+        compatible = "allwinner,sun50i-a100-pwm";
+        reg = <0x0300a000 0x400>;
+        clocks = <&ccu CLK_BUS_PWM>, <&dcxo24M>;
+        clock-names = "bus", "hosc";
+        resets = <&ccu RST_BUS_PWM>;
+        #pwm-cells = <3>;
+    };
