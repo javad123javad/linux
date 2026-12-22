@@ -312,15 +312,28 @@ sync:
 	input_sync(input);
 }
 
-static int silead_ts_init(struct i2c_client *client)
+/*
+ * The chip resets as soon as it gets the reset command and may drop off the
+ * bus before the transfer ends. Some I2C controllers report that as an error,
+ * so don't treat it as one. The writes that follow show if the chip is there.
+ */
+static void silead_ts_send_reset(struct i2c_client *client)
 {
 	int error;
 
 	error = i2c_smbus_write_byte_data(client, SILEAD_REG_RESET,
 					  SILEAD_CMD_RESET);
 	if (error)
-		goto i2c_write_err;
+		dev_dbg(&client->dev, "Reset command error %d\n", error);
+
 	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
+}
+
+static int silead_ts_init(struct i2c_client *client)
+{
+	int error;
+
+	silead_ts_send_reset(client);
 
 	error = i2c_smbus_write_byte_data(client, SILEAD_REG_TOUCH_NR,
 					  SILEAD_MAX_FINGERS);
@@ -351,11 +364,7 @@ static int silead_ts_reset(struct i2c_client *client)
 {
 	int error;
 
-	error = i2c_smbus_write_byte_data(client, SILEAD_REG_RESET,
-					  SILEAD_CMD_RESET);
-	if (error)
-		goto i2c_write_err;
-	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
+	silead_ts_send_reset(client);
 
 	error = i2c_smbus_write_byte_data(client, SILEAD_REG_CLOCK,
 					  SILEAD_CLOCK);
