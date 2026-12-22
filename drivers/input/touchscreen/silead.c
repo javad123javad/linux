@@ -270,12 +270,11 @@ static void silead_ts_read_data(struct i2c_client *client)
 		softbutton = (bufp[SILEAD_POINT_Y_MSB_OFF] &
 			      SILEAD_EXTRA_DATA_MASK) >> 4;
 
-		if (softbutton) {
-			/*
-			 * For now only respond to softbutton == 0x01, some
-			 * tablets *without* a capacative button send 0x04
-			 * when crossing the edges of the screen.
-			 */
+		/*
+		 * Only 0x01 is a button. 0x04 marks a normal touch near the
+		 * edges of the screen.
+		 */
+		if (softbutton && softbutton != 0x04) {
 			if (softbutton == 0x01)
 				softbutton_pressed = true;
 
