@@ -93,10 +93,10 @@
 		avdd-supply = <&reg_ldo_io0>;
 		vddio-supply = <&reg_ldo_io0>;
 		firmware-name = "gsl3676-memopad-t4.fw";
-		touchscreen-size-x = <800>;
-		touchscreen-size-y = <1280>;
-		touchscreen-inverted-x;
-		touchscreen-inverted-y;
+		/* 26 x 14 sensor lines, 64 steps each; x is the long side */
+		touchscreen-size-x = <1664>;
+		touchscreen-size-y = <896>;
+		touchscreen-swapped-x-y;
 		silead,max-fingers = <5>;
 	};
 };
