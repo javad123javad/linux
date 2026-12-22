@@ -60,7 +60,13 @@
 	cpu-supply = <&reg_dcdc2>;
 };
 
+/*
+ * PHY0 is shared with usb_otg, which picks the role from the ID pin. With a
+ * phys property here, the USB core would lock the PHY to host mode.
+ */
 &ehci0 {
+	/delete-property/ phys;
+	/delete-property/ phy-names;
 	status = "okay";
 };
 
@@ -133,6 +139,8 @@
 };
 
 &ohci0 {
+	/delete-property/ phys;
+	/delete-property/ phy-names;
 	status = "okay";
 };
 
@@ -165,12 +173,17 @@
 		reg = <0x34>;
 		interrupt-parent = <&r_intc>;
 		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+		x-powers,drive-vbus-en;
 	};
 };
 
 #include "axp803.dtsi"
 
 &ac_power_supply {
+	status = "okay";
+};
+
+&battery_power_supply {
 	status = "okay";
 };
 
