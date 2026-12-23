@@ -2205,7 +2205,19 @@ static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
 	{ "HP", NULL, "Headphone Amp" },
 };
 
+/*
+ * The codec resets to full headphone gain, and speakers can hang off the
+ * headphone output. Start at the lowest gain until user space sets one.
+ */
+static int sun50i_a100_codec_component_probe(struct snd_soc_component *component)
+{
+	return snd_soc_component_update_bits(component, SUN50I_A100_DAC_REG,
+					     0x7 << SUN50I_A100_HP_GAIN,
+					     0x7 << SUN50I_A100_HP_GAIN) < 0 ? -EIO : 0;
+}
+
 static const struct snd_soc_component_driver sun50i_a100_codec_codec = {
+	.probe			= sun50i_a100_codec_component_probe,
 	.controls		= sun50i_a100_codec_codec_controls,
 	.num_controls		= ARRAY_SIZE(sun50i_a100_codec_codec_controls),
 	.dapm_widgets		= sun50i_a100_codec_codec_widgets,
