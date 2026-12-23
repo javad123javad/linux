@@ -268,6 +268,22 @@
 #define SUN50I_H616_RDEN			(0)
 
 /* A100/A133 specific registers: H616 digital part, different analog part */
+#define SUN50I_A100_ADC_FIFOC			(0x30)
+#define SUN50I_A100_ADC_FIFOC_ADC_FS		(29)
+#define SUN50I_A100_ADC_FIFOC_EN_AD		(28)
+#define SUN50I_A100_ADC_FIFOC_ADC_DELAY		GENMASK(27, 25)
+#define SUN50I_A100_ADC_FIFOC_RX_FIFO_MODE	(24)
+#define SUN50I_A100_ADC_FIFOC_RX_SAMPLE_BITS	(16)
+#define SUN50I_A100_ADC_FIFOC_CHAN_EN		GENMASK(13, 12)
+#define SUN50I_A100_ADC_FIFOC_ADC_DRQ_EN	(3)
+#define SUN50I_A100_ADC_FIFOC_FIFO_FLUSH	(0)
+#define SUN50I_A100_ADC_RXDATA			(0x40)
+#define SUN50I_A100_ADCL_REG			(0x300)
+#define SUN50I_A100_ADCR_REG			(0x304)
+#define SUN50I_A100_ADC_EN			(31)
+#define SUN50I_A100_ADC_MICAMPEN		(30)
+#define SUN50I_A100_ADC_PGA_GAIN		(8)
+#define SUN50I_A100_ADC_IOP			GENMASK(7, 0)
 #define SUN50I_A100_DAC_REG			(0x310)
 #define SUN50I_A100_HP_GAIN			(28)
 #define SUN50I_A100_DAC_LEN			(15)
@@ -278,6 +294,8 @@
 #define SUN50I_A100_LINEOUT_VOL			(0)
 #define SUN50I_A100_MICBIAS_REG			(0x318)
 #define SUN50I_A100_JACKDETEN			BIT(23)
+#define SUN50I_A100_HMICBIASEN			(15)
+#define SUN50I_A100_MMICBIASEN			(7)
 #define SUN50I_A100_HP_REG			(0x324)
 #define SUN50I_A100_HPPA_EN			(15)
 #define SUN50I_A100_HMIC_CTRL_REG		(0x328)
@@ -354,11 +372,13 @@ struct sun4i_codec {
 	struct regmap	*regmap;
 	struct clk	*clk_apb;
 	struct clk	*clk_module;
+	struct clk	*clk_adc;	/* separate ADC clock, if there is one */
 	struct reset_control *rst;
 	struct gpio_desc *gpio_pa;
 	struct gpio_desc *gpio_hp;
 	int jack_irq;			/* codec jack detection, if > 0 */
 	bool jack_irq_enabled;
+	bool a100_adc;			/* A100 layout of ADC_FIFOC */
 
 	/* ADC_FIFOC register is at different offset on different SoCs */
 	struct regmap_field *reg_adc_fifoc;
@@ -391,6 +411,8 @@ static void sun4i_codec_start_capture(struct sun4i_codec *scodec)
 {
 	/* Enable ADC DRQ */
 	regmap_field_set_bits(scodec->reg_adc_fifoc,
+			      scodec->a100_adc ?
+			      BIT(SUN50I_A100_ADC_FIFOC_ADC_DRQ_EN) :
 			      BIT(SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN));
 }
 
@@ -398,7 +420,9 @@ static void sun4i_codec_stop_capture(struct sun4i_codec *scodec)
 {
 	/* Disable ADC DRQ */
 	regmap_field_clear_bits(scodec->reg_adc_fifoc,
-				 BIT(SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN));
+				scodec->a100_adc ?
+				BIT(SUN50I_A100_ADC_FIFOC_ADC_DRQ_EN) :
+				BIT(SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN));
 }
 
 static int sun4i_codec_trigger(struct snd_pcm_substream *substream, int cmd,
@@ -439,6 +463,13 @@ static int sun4i_codec_prepare_capture(struct snd_pcm_substream *substream,
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(rtd->card);
 
+
+	if (scodec->a100_adc) {
+		/* The trigger level's reset value is fine */
+		regmap_field_set_bits(scodec->reg_adc_fifoc,
+				      BIT(SUN50I_A100_ADC_FIFOC_FIFO_FLUSH));
+		return 0;
+	}
 
 	/* Flush RX FIFO */
 	regmap_field_set_bits(scodec->reg_adc_fifoc,
@@ -589,10 +620,41 @@ static int sun4i_codec_get_hw_rate(struct snd_pcm_hw_params *params)
 	}
 }
 
+static int sun50i_a100_codec_hw_params_capture(struct sun4i_codec *scodec,
+					       struct snd_pcm_hw_params *params,
+					       unsigned int hwrate)
+{
+	bool wide = hw_param_interval(params, SNDRV_PCM_HW_PARAM_SAMPLE_BITS)->min == 32;
+	u32 mask, val;
+
+	mask = 7U << SUN50I_A100_ADC_FIFOC_ADC_FS |
+	       SUN50I_A100_ADC_FIFOC_CHAN_EN |
+	       BIT(SUN50I_A100_ADC_FIFOC_RX_FIFO_MODE) |
+	       BIT(SUN50I_A100_ADC_FIFOC_RX_SAMPLE_BITS);
+	val = hwrate << SUN50I_A100_ADC_FIFOC_ADC_FS;
+
+	/* One enable bit per channel */
+	val |= FIELD_PREP(SUN50I_A100_ADC_FIFOC_CHAN_EN,
+			  params_channels(params) == 1 ? 1 : 3);
+
+	if (wide)
+		val |= BIT(SUN50I_A100_ADC_FIFOC_RX_SAMPLE_BITS);
+	else
+		val |= BIT(SUN50I_A100_ADC_FIFOC_RX_FIFO_MODE);
+
+	scodec->capture_dma_data.addr_width = wide ? DMA_SLAVE_BUSWIDTH_4_BYTES :
+						     DMA_SLAVE_BUSWIDTH_2_BYTES;
+
+	return regmap_field_update_bits(scodec->reg_adc_fifoc, mask, val);
+}
+
 static int sun4i_codec_hw_params_capture(struct sun4i_codec *scodec,
 					 struct snd_pcm_hw_params *params,
 					 unsigned int hwrate)
 {
+	if (scodec->a100_adc)
+		return sun50i_a100_codec_hw_params_capture(scodec, params, hwrate);
+
 	/* Set ADC sample rate */
 	regmap_field_update_bits(scodec->reg_adc_fifoc,
 				 7 << SUN4I_CODEC_ADC_FIFOC_ADC_FS,
@@ -674,6 +736,15 @@ static int sun4i_codec_hw_params_playback(struct sun4i_codec *scodec,
 	return 0;
 }
 
+static struct clk *sun4i_codec_stream_clk(struct sun4i_codec *scodec,
+					  struct snd_pcm_substream *substream)
+{
+	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE && scodec->clk_adc)
+		return scodec->clk_adc;
+
+	return scodec->clk_module;
+}
+
 static int sun4i_codec_hw_params(struct snd_pcm_substream *substream,
 				 struct snd_pcm_hw_params *params,
 				 struct snd_soc_dai *dai)
@@ -687,7 +758,7 @@ static int sun4i_codec_hw_params(struct snd_pcm_substream *substream,
 	if (!clk_freq)
 		return -EINVAL;
 
-	ret = clk_set_rate(scodec->clk_module, clk_freq);
+	ret = clk_set_rate(sun4i_codec_stream_clk(scodec, substream), clk_freq);
 	if (ret)
 		return ret;
 
@@ -716,7 +787,7 @@ static int sun4i_codec_startup(struct snd_pcm_substream *substream,
 	regmap_field_set_bits(scodec->reg_dac_fifoc,
 			      3 << SUN4I_CODEC_DAC_FIFOC_DRQ_CLR_CNT);
 
-	return clk_prepare_enable(scodec->clk_module);
+	return clk_prepare_enable(sun4i_codec_stream_clk(scodec, substream));
 }
 
 static void sun4i_codec_shutdown(struct snd_pcm_substream *substream,
@@ -725,7 +796,7 @@ static void sun4i_codec_shutdown(struct snd_pcm_substream *substream,
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(rtd->card);
 
-	clk_disable_unprepare(scodec->clk_module);
+	clk_disable_unprepare(sun4i_codec_stream_clk(scodec, substream));
 }
 
 static const struct snd_soc_dai_ops sun4i_codec_dai_ops = {
@@ -2154,6 +2225,9 @@ static struct snd_soc_card *sun50i_h616_codec_create_card(struct device *dev)
 /* Headphone gain: 0 dB down to -42 dB in -6 dB steps. */
 static const DECLARE_TLV_DB_SCALE(sun50i_a100_codec_hp_vol_scale, -4200, 600, 0);
 
+/* Microphone gain: 0 to 31 dB, scale from the vendor driver. */
+static const DECLARE_TLV_DB_SCALE(sun50i_a100_codec_mic_vol_scale, 0, 100, 0);
+
 static const struct snd_kcontrol_new sun50i_a100_codec_codec_controls[] = {
 	SOC_SINGLE_TLV("DAC Playback Volume", SUN4I_CODEC_DAC_DPC,
 		       SUN4I_CODEC_DAC_DPC_DVOL, 0x3f, 1,
@@ -2168,7 +2242,30 @@ static const struct snd_kcontrol_new sun50i_a100_codec_codec_controls[] = {
 	SOC_SINGLE_TLV("Headphone Playback Volume", SUN50I_A100_DAC_REG,
 		       SUN50I_A100_HP_GAIN, 0x7, 1,
 		       sun50i_a100_codec_hp_vol_scale),
+	SOC_SINGLE_TLV("Mic1 Capture Volume", SUN50I_A100_ADCL_REG,
+		       SUN50I_A100_ADC_PGA_GAIN, 0x1f, 0,
+		       sun50i_a100_codec_mic_vol_scale),
+	SOC_SINGLE_TLV("Mic2 Capture Volume", SUN50I_A100_ADCR_REG,
+		       SUN50I_A100_ADC_PGA_GAIN, 0x1f, 0,
+		       sun50i_a100_codec_mic_vol_scale),
 };
+
+static int sun50i_a100_codec_adc_event(struct snd_soc_dapm_widget *w,
+				       struct snd_kcontrol *k, int event)
+{
+	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
+
+	/* Let the analog part settle, or recordings start with a pop */
+	if (SND_SOC_DAPM_EVENT_ON(event))
+		msleep(80);
+
+	snd_soc_component_update_bits(component, SUN50I_A100_ADC_FIFOC,
+				      BIT(SUN50I_A100_ADC_FIFOC_EN_AD),
+				      SND_SOC_DAPM_EVENT_ON(event) ?
+				      BIT(SUN50I_A100_ADC_FIFOC_EN_AD) : 0);
+
+	return 0;
+}
 
 static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
 	/* Digital parts of the DACs */
@@ -2191,6 +2288,25 @@ static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
 	SND_SOC_DAPM_OUT_DRV("Headphone Amp", SUN50I_A100_HP_REG,
 			     SUN50I_A100_HPPA_EN, 0, NULL, 0),
 	SND_SOC_DAPM_OUTPUT("HP"),
+
+	/* Microphones: MIC1 is the left channel, MIC2 the right one */
+	SND_SOC_DAPM_INPUT("MIC1"),
+	SND_SOC_DAPM_INPUT("MIC2"),
+	SND_SOC_DAPM_SUPPLY("MBIAS", SUN50I_A100_MICBIAS_REG,
+			    SUN50I_A100_MMICBIASEN, 0, NULL, 0),
+	SND_SOC_DAPM_SUPPLY("HBIAS", SUN50I_A100_MICBIAS_REG,
+			    SUN50I_A100_HMICBIASEN, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("Mic1 Amplifier", SUN50I_A100_ADCL_REG,
+			 SUN50I_A100_ADC_MICAMPEN, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("Mic2 Amplifier", SUN50I_A100_ADCR_REG,
+			 SUN50I_A100_ADC_MICAMPEN, 0, NULL, 0),
+	SND_SOC_DAPM_ADC("Left ADC", "Codec Capture",
+			 SUN50I_A100_ADCL_REG, SUN50I_A100_ADC_EN, 0),
+	SND_SOC_DAPM_ADC("Right ADC", "Codec Capture",
+			 SUN50I_A100_ADCR_REG, SUN50I_A100_ADC_EN, 0),
+	SND_SOC_DAPM_SUPPLY("ADC Enable", SND_SOC_NOPM, 0, 0,
+			    sun50i_a100_codec_adc_event,
+			    SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_POST_PMD),
 };
 
 static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
@@ -2203,6 +2319,13 @@ static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
 	{ "Headphone Amp", NULL, "Left DAC" },
 	{ "Headphone Amp", NULL, "Right DAC" },
 	{ "HP", NULL, "Headphone Amp" },
+
+	{ "Mic1 Amplifier", NULL, "MIC1" },
+	{ "Mic2 Amplifier", NULL, "MIC2" },
+	{ "Left ADC", NULL, "Mic1 Amplifier" },
+	{ "Right ADC", NULL, "Mic2 Amplifier" },
+	{ "Left ADC", NULL, "ADC Enable" },
+	{ "Right ADC", NULL, "ADC Enable" },
 };
 
 /*
@@ -2211,6 +2334,15 @@ static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
  */
 static int sun50i_a100_codec_component_probe(struct snd_soc_component *component)
 {
+	/* Digital delay after enabling the ADC, and amplifier bias currents */
+	snd_soc_component_update_bits(component, SUN50I_A100_ADC_FIFOC,
+				      SUN50I_A100_ADC_FIFOC_ADC_DELAY,
+				      SUN50I_A100_ADC_FIFOC_ADC_DELAY);
+	snd_soc_component_update_bits(component, SUN50I_A100_ADCL_REG,
+				      SUN50I_A100_ADC_IOP, 0x55);
+	snd_soc_component_update_bits(component, SUN50I_A100_ADCR_REG,
+				      SUN50I_A100_ADC_IOP, 0x55);
+
 	return snd_soc_component_update_bits(component, SUN50I_A100_DAC_REG,
 					     0x7 << SUN50I_A100_HP_GAIN,
 					     0x7 << SUN50I_A100_HP_GAIN) < 0 ? -EIO : 0;
@@ -2237,6 +2369,8 @@ static const struct snd_kcontrol_new sun50i_a100_card_controls[] = {
 static const struct snd_soc_dapm_widget sun50i_a100_codec_card_dapm_widgets[] = {
 	SND_SOC_DAPM_HP("Headphone", NULL),
 	SND_SOC_DAPM_SPK("Speaker", sun4i_codec_spk_event),
+	SND_SOC_DAPM_MIC("Mic", NULL),
+	SND_SOC_DAPM_MIC("Headset Mic", NULL),
 };
 
 static struct snd_soc_card *sun50i_a100_codec_create_card(struct device *dev)
@@ -2252,8 +2386,8 @@ static struct snd_soc_card *sun50i_a100_codec_create_card(struct device *dev)
 	if (!card->dai_link)
 		return ERR_PTR(-ENOMEM);
 
-	card->dai_link->playback_only = true;
-	card->dai_link->capture_only = false;
+	/* The DAC and ADC clocks come from the same PLL */
+	card->dai_link->symmetric_rate = 1;
 
 	card->dev		= dev;
 	card->owner		= THIS_MODULE;
@@ -2399,6 +2533,7 @@ struct sun4i_codec_quirks {
 	bool has_reset;
 	bool playback_only;
 	bool has_jack_detect;	/* jack detection in the codec (HMIC block) */
+	bool has_a100_adc;	/* A100 layout of ADC_FIFOC, separate ADC clock */
 	u32 dma_max_burst;
 };
 
@@ -2496,10 +2631,12 @@ static const struct sun4i_codec_quirks sun50i_a100_codec_quirks = {
 	.regmap_config	= &sun50i_a100_codec_regmap_config,
 	.codec		= &sun50i_a100_codec_codec,
 	.create_card	= sun50i_a100_codec_create_card,
+	.reg_adc_fifoc	= REG_FIELD(SUN50I_A100_ADC_FIFOC, 0, 31),
 	.reg_dac_fifoc	= REG_FIELD(SUN50I_H616_CODEC_DAC_FIFOC, 0, 31),
 	.reg_dac_txdata	= SUN8I_H3_CODEC_DAC_TXDATA,
+	.reg_adc_rxdata	= SUN50I_A100_ADC_RXDATA,
 	.has_reset	= true,
-	.playback_only	= true,
+	.has_a100_adc	= true,
 	.has_jack_detect = true,
 	.dma_max_burst	= SUN4I_DMA_MAX_BURST,
 };
@@ -2598,6 +2735,14 @@ static int sun4i_codec_probe(struct platform_device *pdev)
 	if (IS_ERR(scodec->clk_module))
 		return dev_err_probe(&pdev->dev, PTR_ERR(scodec->clk_module),
 				     "Failed to get the module clock\n");
+
+	if (quirks->has_a100_adc) {
+		scodec->a100_adc = true;
+		scodec->clk_adc = devm_clk_get(&pdev->dev, "adc");
+		if (IS_ERR(scodec->clk_adc))
+			return dev_err_probe(&pdev->dev, PTR_ERR(scodec->clk_adc),
+					     "Failed to get the ADC clock\n");
+	}
 
 	if (quirks->has_reset) {
 		scodec->rst = devm_reset_control_get_exclusive_deasserted(&pdev->dev, NULL);
