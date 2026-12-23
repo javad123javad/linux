@@ -14,6 +14,7 @@
 #include "sun50i-a100-cpu-opp.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
 #include <dt-bindings/pwm/pwm.h>
 
 / {
@@ -142,6 +143,26 @@
 		vdd-supply = <&reg_dcdc1>;
 		interrupt-parent = <&pio>;
 		interrupts = <7 11 IRQ_TYPE_EDGE_RISING>; /* PH11 */
+	};
+};
+
+/* Volume buttons on a resistor ladder, voltages from the vendor tree (full scale 1.35 V) */
+&lradc {
+	vref-supply = <&reg_aldo1>;
+	status = "okay";
+
+	button-646 {
+		label = "Volume Up";
+		linux,code = <KEY_VOLUMEUP>;
+		channel = <0>;
+		voltage = <646000>;
+	};
+
+	button-900 {
+		label = "Volume Down";
+		linux,code = <KEY_VOLUMEDOWN>;
+		channel = <0>;
+		voltage = <900000>;
 	};
 };
 
