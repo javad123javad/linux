@@ -33,14 +33,18 @@ properties:
     maxItems: 1
 
   clocks:
+    minItems: 2
     items:
       - description: Bus Clock
       - description: Module Clock
+      - description: ADC Clock
 
   clock-names:
+    minItems: 2
     items:
       - const: apb
       - const: codec
+      - const: adc
 
   dmas:
     oneOf:
@@ -272,16 +276,32 @@ allOf:
         allwinner,audio-routing:
           items:
             enum:
+              - HBIAS
               - HP
               - Headphone
+              - Headset Mic
               - LINEOUT
+              - MBIAS
+              - MIC1
+              - MIC2
+              - Mic
               - Speaker
+        clocks:
+          minItems: 3
+        clock-names:
+          minItems: 3
+
+    else:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          maxItems: 2
 
   - if:
       properties:
         compatible:
           enum:
-            - allwinner,sun50i-a100-codec
             - allwinner,sun50i-h616-codec
 
     then:
