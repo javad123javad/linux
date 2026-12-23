@@ -223,6 +223,15 @@
 	status = "okay";
 };
 
+&codec {
+	/* The speaker amplifier hangs off the headphone output (vendor mixer paths) */
+	allwinner,pa-gpios = <&pio 7 6 GPIO_ACTIVE_HIGH>; /* PH6 */
+	allwinner,audio-routing =
+		"Headphone", "HP",
+		"Speaker", "HP";
+	status = "okay";
+};
+
 &reg_aldo1 {
 	regulator-always-on;
 	regulator-min-microvolt = <1800000>;
