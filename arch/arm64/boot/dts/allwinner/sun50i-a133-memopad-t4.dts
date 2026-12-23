@@ -21,7 +21,7 @@
 	compatible = "arknikko,memopad-t4", "allwinner,sun50i-a100";
 
 	aliases {
-		ethernet0 = &wifi;
+		ethernet1 = &wifi;	/* 0 is the USB network in U-Boot */
 		serial0 = &uart0;
 	};
 
