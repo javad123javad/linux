@@ -21,6 +21,7 @@
 	compatible = "arknikko,memopad-t4", "allwinner,sun50i-a100";
 
 	aliases {
+		ethernet0 = &wifi;
 		serial0 = &uart0;
 	};
 
@@ -35,6 +36,21 @@
 		brightness-levels = <0 255>;
 		num-interpolated-steps = <255>;
 		default-brightness-level = <192>;
+	};
+
+	ext_osc32k: ext-osc32k-clk {
+		compatible = "fixed-clock";
+		clock-frequency = <32768>;
+		clock-output-names = "ext-osc32k";
+		#clock-cells = <0>;
+	};
+
+	wifi_pwrseq: pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&rtc CLK_OSC32K_FANOUT>;
+		clock-names = "ext_clock";
+		reset-gpios = <&r_pio 0 5 GPIO_ACTIVE_LOW>; /* PL5 */
+		post-power-on-delay-ms = <200>;
 	};
 
 	reg_vcc5v: vcc5v {
@@ -126,6 +142,25 @@
 	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
 	bus-width = <4>;
 	status = "okay";
+};
+
+/* XR829 Wi-Fi. The PG pins run at 1.8 V; which rail feeds them is not known. */
+&mmc1 {
+	vmmc-supply = <&reg_dldo1>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	non-removable;
+	keep-power-in-suspend;
+	status = "okay";
+
+	wifi: wifi@1 {
+		compatible = "xradio,xr829";
+		reg = <1>;
+		interrupt-parent = <&r_pio>;
+		interrupts = <0 6 IRQ_TYPE_EDGE_RISING>; /* PL6 */
+		interrupt-names = "host-wake";
+	};
 };
 
 &mmc2 {
@@ -288,6 +323,13 @@
 	regulator-min-microvolt = <900000>;
 	regulator-max-microvolt = <900000>;
 	regulator-name = "vdd-cpus-usb";	/* reference */
+};
+
+&rtc {
+	clocks = <&r_ccu CLK_R_AHB_BUS_RTC>, <&dcxo24M>, <&ext_osc32k>;
+	clock-names = "bus", "hosc", "ext-osc32k";
+	assigned-clocks = <&rtc CLK_OSC32K>;
+	assigned-clock-rates = <32768>;
 };
 
 &uart0 {
