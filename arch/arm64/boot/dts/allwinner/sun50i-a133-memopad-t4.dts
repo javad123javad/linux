@@ -228,7 +228,11 @@
 	allwinner,pa-gpios = <&pio 7 6 GPIO_ACTIVE_HIGH>; /* PH6 */
 	allwinner,audio-routing =
 		"Headphone", "HP",
-		"Speaker", "HP";
+		"Speaker", "HP",
+		"MIC1", "Mic",
+		"Mic", "MBIAS",
+		"MIC2", "Headset Mic",
+		"Headset Mic", "HBIAS";
 	status = "okay";
 };
 
