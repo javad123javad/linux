@@ -23,6 +23,7 @@
 	aliases {
 		ethernet1 = &wifi;	/* 0 is the USB network in U-Boot */
 		serial0 = &uart0;
+		serial1 = &uart1;	/* Bluetooth */
 	};
 
 	chosen {
@@ -51,6 +52,13 @@
 		clock-names = "ext_clock";
 		reset-gpios = <&r_pio 0 5 GPIO_ACTIVE_LOW>; /* PL5 */
 		post-power-on-delay-ms = <200>;
+	};
+
+	rfkill-bt {
+		compatible = "rfkill-gpio";
+		label = "rfkill-xr829-bt";
+		radio-type = "bluetooth";
+		shutdown-gpios = <&r_pio 0 2 GPIO_ACTIVE_HIGH>; /* PL2 */
 	};
 
 	reg_vcc5v: vcc5v {
@@ -348,6 +356,16 @@
 &uart0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+/*
+ * Bluetooth of the XR829. A user space tool loads its firmware and attaches it,
+ * and holds BT_WAKE (PL4) high; BT_HOSTWAKE is PL3.
+ */
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pg_pins>;
 	status = "okay";
 };
 
