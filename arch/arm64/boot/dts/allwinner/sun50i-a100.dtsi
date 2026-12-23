@@ -523,11 +523,12 @@
 			reg = <0x05096000 0x330>;
 			interrupts = <GIC_SPI 25 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&ccu CLK_BUS_AUDIO_CODEC>,
-				 <&ccu CLK_AUDIO_DAC>;
-			clock-names = "apb", "codec";
+				 <&ccu CLK_AUDIO_DAC>,
+				 <&ccu CLK_AUDIO_ADC>;
+			clock-names = "apb", "codec", "adc";
 			resets = <&ccu RST_BUS_AUDIO_CODEC>;
-			dmas = <&dma 7>;
-			dma-names = "tx";
+			dmas = <&dma 7>, <&dma 7>;
+			dma-names = "rx", "tx";
 			#sound-dai-cells = <0>;
 			status = "disabled";
 		};
