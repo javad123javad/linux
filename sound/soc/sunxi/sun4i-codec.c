@@ -286,6 +286,7 @@
 #define SUN50I_A100_ADC_IOP			GENMASK(7, 0)
 #define SUN50I_A100_DAC_REG			(0x310)
 #define SUN50I_A100_HP_GAIN			(28)
+#define SUN50I_A100_CPLDO_VOLTAGE		GENMASK(25, 24)
 #define SUN50I_A100_DAC_LEN			(15)
 #define SUN50I_A100_DAC_REN			(14)
 #define SUN50I_A100_LINEOUTL_EN			(13)
@@ -298,6 +299,11 @@
 #define SUN50I_A100_MMICBIASEN			(7)
 #define SUN50I_A100_HP_REG			(0x324)
 #define SUN50I_A100_HPPA_EN			(15)
+#define SUN50I_A100_HP_INPUT_EN			BIT(11)
+#define SUN50I_A100_HP_OUTPUT_EN		BIT(10)
+#define SUN50I_A100_HPPA_DEL			GENMASK(9, 8)
+#define SUN50I_A100_CP_CLKS			GENMASK(7, 6)
+#define SUN50I_A100_HP_CALI_FIRST		BIT(3)
 #define SUN50I_A100_HMIC_CTRL_REG		(0x328)
 #define SUN50I_A100_HMIC_N			GENMASK(9, 6)
 #define SUN50I_A100_JACK_OUT_IRQ_EN		BIT(2)
@@ -2270,6 +2276,29 @@ static int sun50i_a100_codec_adc_event(struct snd_soc_dapm_widget *w,
 	return 0;
 }
 
+static int sun50i_a100_codec_hp_event(struct snd_soc_dapm_widget *w,
+				      struct snd_kcontrol *k, int event)
+{
+	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
+
+	/* Input before output before the power stage, and off in reverse */
+	if (SND_SOC_DAPM_EVENT_ON(event)) {
+		snd_soc_component_update_bits(component, SUN50I_A100_HP_REG,
+					      SUN50I_A100_HP_INPUT_EN,
+					      SUN50I_A100_HP_INPUT_EN);
+		snd_soc_component_update_bits(component, SUN50I_A100_HP_REG,
+					      SUN50I_A100_HP_OUTPUT_EN,
+					      SUN50I_A100_HP_OUTPUT_EN);
+	} else {
+		snd_soc_component_update_bits(component, SUN50I_A100_HP_REG,
+					      SUN50I_A100_HP_OUTPUT_EN, 0);
+		snd_soc_component_update_bits(component, SUN50I_A100_HP_REG,
+					      SUN50I_A100_HP_INPUT_EN, 0);
+	}
+
+	return 0;
+}
+
 static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
 	/* Digital parts of the DACs */
 	SND_SOC_DAPM_SUPPLY("DAC Enable", SUN4I_CODEC_DAC_DPC,
@@ -2288,8 +2317,10 @@ static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
 	SND_SOC_DAPM_OUTPUT("LINEOUT"),
 
 	/* Headphone */
-	SND_SOC_DAPM_OUT_DRV("Headphone Amp", SUN50I_A100_HP_REG,
-			     SUN50I_A100_HPPA_EN, 0, NULL, 0),
+	SND_SOC_DAPM_OUT_DRV_E("Headphone Amp", SUN50I_A100_HP_REG,
+			       SUN50I_A100_HPPA_EN, 0, NULL, 0,
+			       sun50i_a100_codec_hp_event,
+			       SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
 	SND_SOC_DAPM_OUTPUT("HP"),
 
 	/* Microphones: MIC1 is the left channel, MIC2 the right one */
@@ -2347,6 +2378,16 @@ static int sun50i_a100_codec_component_probe(struct snd_soc_component *component
 	snd_soc_component_update_bits(component, SUN50I_A100_ADCR_REG,
 				      SUN50I_A100_ADC_IOP, 0x55);
 
+	/* Against pops of the headphone output, as in the vendor driver */
+	snd_soc_component_update_bits(component, SUN50I_A100_HP_REG,
+				      SUN50I_A100_HPPA_DEL | SUN50I_A100_CP_CLKS |
+				      SUN50I_A100_HP_CALI_FIRST,
+				      SUN50I_A100_HPPA_DEL | SUN50I_A100_CP_CLKS |
+				      SUN50I_A100_HP_CALI_FIRST);
+	snd_soc_component_update_bits(component, SUN50I_A100_DAC_REG,
+				      SUN50I_A100_CPLDO_VOLTAGE,
+				      FIELD_PREP(SUN50I_A100_CPLDO_VOLTAGE, 1));
+
 	return snd_soc_component_update_bits(component, SUN50I_A100_DAC_REG,
 					     0x7 << SUN50I_A100_HP_GAIN,
 					     0x7 << SUN50I_A100_HP_GAIN) < 0 ? -EIO : 0;
@@ -2370,9 +2411,28 @@ static const struct snd_kcontrol_new sun50i_a100_card_controls[] = {
 	SOC_DAPM_PIN_SWITCH("Headphone"),
 };
 
+static int sun50i_a100_codec_spk_event(struct snd_soc_dapm_widget *w,
+				       struct snd_kcontrol *k, int event)
+{
+	struct snd_soc_card *card = snd_soc_dapm_to_card(w->dapm);
+	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(card);
+
+	/* The headphone output must be steady before the speaker hears it */
+	if (SND_SOC_DAPM_EVENT_ON(event))
+		msleep(200);
+
+	gpiod_set_value_cansleep(scodec->gpio_pa,
+				 !!SND_SOC_DAPM_EVENT_ON(event));
+
+	/* Let the speaker amplifier start, or stop before its input does */
+	msleep(SND_SOC_DAPM_EVENT_ON(event) ? 120 : 20);
+
+	return 0;
+}
+
 static const struct snd_soc_dapm_widget sun50i_a100_codec_card_dapm_widgets[] = {
 	SND_SOC_DAPM_HP("Headphone", NULL),
-	SND_SOC_DAPM_SPK("Speaker", sun4i_codec_spk_event),
+	SND_SOC_DAPM_SPK("Speaker", sun50i_a100_codec_spk_event),
 	SND_SOC_DAPM_MIC("Mic", NULL),
 	SND_SOC_DAPM_MIC("Headset Mic", NULL),
 };
