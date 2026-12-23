@@ -32,8 +32,9 @@
 		compatible = "pwm-backlight";
 		pwms = <&pwm 0 20000 0>;		/* 50 kHz, PD23 */
 		enable-gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>; /* PB8 */
-		brightness-levels = <0 8 16 32 64 96 128 160 192 224 255>;
-		default-brightness-level = <8>;
+		brightness-levels = <0 255>;
+		num-interpolated-steps = <255>;
+		default-brightness-level = <192>;
 	};
 
 	reg_vcc5v: vcc5v {
