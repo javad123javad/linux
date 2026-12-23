@@ -2255,9 +2255,12 @@ static int sun50i_a100_codec_adc_event(struct snd_soc_dapm_widget *w,
 {
 	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
 
-	/* Let the analog part settle, or recordings start with a pop */
+	/*
+	 * Let the analog part settle, or recordings start with a pop. It fades
+	 * with a time constant of about 25 ms on the Memopad T4.
+	 */
 	if (SND_SOC_DAPM_EVENT_ON(event))
-		msleep(80);
+		msleep(150);
 
 	snd_soc_component_update_bits(component, SUN50I_A100_ADC_FIFOC,
 				      BIT(SUN50I_A100_ADC_FIFOC_EN_AD),
@@ -2300,13 +2303,16 @@ static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
 			 SUN50I_A100_ADC_MICAMPEN, 0, NULL, 0),
 	SND_SOC_DAPM_PGA("Mic2 Amplifier", SUN50I_A100_ADCR_REG,
 			 SUN50I_A100_ADC_MICAMPEN, 0, NULL, 0),
-	SND_SOC_DAPM_ADC("Left ADC", "Codec Capture",
-			 SUN50I_A100_ADCL_REG, SUN50I_A100_ADC_EN, 0),
+	/*
+	 * Both ADCs belong to the same stream, so they switch together. The
+	 * event runs after both of them and the amplifiers are powered.
+	 */
+	SND_SOC_DAPM_ADC_E("Left ADC", "Codec Capture",
+			   SUN50I_A100_ADCL_REG, SUN50I_A100_ADC_EN, 0,
+			   sun50i_a100_codec_adc_event,
+			   SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_POST_PMD),
 	SND_SOC_DAPM_ADC("Right ADC", "Codec Capture",
 			 SUN50I_A100_ADCR_REG, SUN50I_A100_ADC_EN, 0),
-	SND_SOC_DAPM_SUPPLY("ADC Enable", SND_SOC_NOPM, 0, 0,
-			    sun50i_a100_codec_adc_event,
-			    SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_POST_PMD),
 };
 
 static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
@@ -2324,8 +2330,6 @@ static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
 	{ "Mic2 Amplifier", NULL, "MIC2" },
 	{ "Left ADC", NULL, "Mic1 Amplifier" },
 	{ "Right ADC", NULL, "Mic2 Amplifier" },
-	{ "Left ADC", NULL, "ADC Enable" },
-	{ "Right ADC", NULL, "ADC Enable" },
 };
 
 /*
