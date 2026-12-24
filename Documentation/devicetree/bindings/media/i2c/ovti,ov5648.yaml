@@ -9,6 +9,9 @@ title: OmniVision OV5648 Image Sensor
 maintainers:
   - Paul Kocialkowski <paul.kocialkowski@bootlin.com>
 
+allOf:
+  - $ref: /schemas/media/video-interface-devices.yaml#
+
 properties:
   compatible:
     const: ovti,ov5648
@@ -65,7 +68,7 @@ required:
   - dovdd-supply
   - port
 
-additionalProperties: false
+unevaluatedProperties: false
 
 examples:
   - |
