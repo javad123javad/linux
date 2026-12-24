@@ -255,6 +255,10 @@ static irqreturn_t a133_csi_irq(int irq, void *data)
 	if (status & CSI_DMA_INT_VSYNC) {
 		struct a133_csi_buffer *buf;
 
+		/* The end of the last frame was missed: use its buffer again */
+		if (csi->active && csi->active != csi->next)
+			list_add_tail(&csi->active->list, &csi->buffers);
+
 		csi->sequence++;
 		csi->active = csi->next;
 
