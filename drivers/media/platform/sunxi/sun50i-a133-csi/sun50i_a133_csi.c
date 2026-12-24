@@ -10,6 +10,9 @@
  *
  * Raw pictures pass the ISP and the scaler unchanged. Both only need their
  * clocks for that, so this driver doesn't use their registers.
+ *
+ * There are two inputs with a PHY, port and parser each. They share the rest of
+ * the way here, so only one can run at a time. Each has its own video device.
  */
 
 #include <linux/clk.h>
@@ -43,7 +46,7 @@
 #define CSI_CCU_MODE_MCSI		BIT(0)
 #define CSI_CCU_MODE_POST		BIT(1)
 #define CSI_CCU_PARSER_CLK		0x0004
-#define CSI_CCU_PARSER_CLK_PARSER0	BIT(0)
+#define CSI_CCU_PARSER_CLK_PARSER(i)	BIT(i)
 #define CSI_CCU_PARSER_CLK_COMBO0	BIT(8)
 
 #define CSI_CCU_ISP_CLK			0x0008
@@ -58,23 +61,24 @@
 #define CSI_TOP_EN_TOP			BIT(0)
 #define CSI_TOP_EN_ISP_BRIDGE		BIT(3)
 #define CSI_TOP_ISP0_INPUT0		0x0830
+#define CSI_TOP_ISP0_INPUT0_PARSER(i)	((i) * 4)
 #define CSI_TOP_VIPP0_INPUT		0x08a0
 #define CSI_TOP_MBUS_REQ_MAX		0x08f0
 #define CSI_TOP_MBUS_REQ_MAX_ALL	0x0f0f0f
 
-/* Parser 0 */
-#define CSI_PRS_EN			0x1000
+/* Parser, 0x1000 between the two */
+#define CSI_PRS_EN(i)			(0x1000 + (i) * 0x1000)
 #define CSI_PRS_EN_PRS			BIT(0)
 #define CSI_PRS_EN_MODE_MCSI		BIT(1)
 #define CSI_PRS_EN_PCLK			BIT(15)
 #define CSI_PRS_EN_MCSI			BIT(31)
-#define CSI_PRS_MCSI_IF			0x1008
-#define CSI_PRS_CAP			0x100c
+#define CSI_PRS_MCSI_IF(i)			(0x1008 + (i) * 0x1000)
+#define CSI_PRS_CAP(i)			(0x100c + (i) * 0x1000)
 #define CSI_PRS_CAP_CH0_VIDEO		BIT(1)
-#define CSI_PRS_CH0_INFMT		0x1024
+#define CSI_PRS_CH0_INFMT(i)		(0x1024 + (i) * 0x1000)
 #define CSI_PRS_CH0_INFMT_RAW		0
-#define CSI_PRS_CH0_HSIZE		0x1028
-#define CSI_PRS_CH0_VSIZE		0x102c
+#define CSI_PRS_CH0_HSIZE(i)		(0x1028 + (i) * 0x1000)
+#define CSI_PRS_CH0_VSIZE(i)		(0x102c + (i) * 0x1000)
 #define CSI_PRS_SIZE(len)		((len) << 16)
 
 /* DMA 0 */
@@ -112,45 +116,46 @@
 #define CSI_PHY_TRESCAL_RESETN		BIT(2)
 #define CSI_PHY_TRESCAL_SET(v)		((v) << 4)
 
-/* D-PHY A */
-#define CSI_PHY_CTL			0xa100
+/* D-PHY A, 0x100 before B */
+#define CSI_PHY_CTL(i)			(0xa100 + (i) * 0x100)
 #define CSI_PHY_CTL_EN			BIT(0)
 #define CSI_PHY_CTL_DATA_LANES(m)	((m) << 4)
 #define CSI_PHY_CTL_CLK_LANE		BIT(8)
 #define CSI_PHY_CTL_LP_PEFI		BIT(12)
 #define CSI_PHY_CTL_HS_PEFI(v)		((v) << 16)
 #define CSI_PHY_CTL_IBIAS_EN		BIT(26)
-#define CSI_PHY_OFSCAL0			0xa108
+#define CSI_PHY_OFSCAL0(i)			(0xa108 + (i) * 0x100)
 #define CSI_PHY_OFSCAL0_SOFT		BIT(12)
-#define CSI_PHY_OFSCAL1			0xa10c
+#define CSI_PHY_OFSCAL1(i)			(0xa10c + (i) * 0x100)
 #define CSI_PHY_OFSCAL1_SET(v)		((v) << 20)
-#define CSI_PHY_DESKEW			0xa114
-#define CSI_PHY_TERM			0xa120
-#define CSI_PHY_HS			0xa124
-#define CSI_PHY_S2P			0xa128
+#define CSI_PHY_DESKEW(i)			(0xa114 + (i) * 0x100)
+#define CSI_PHY_TERM(i)			(0xa120 + (i) * 0x100)
+#define CSI_PHY_HS(i)			(0xa124 + (i) * 0x100)
+#define CSI_PHY_S2P(i)			(0xa128 + (i) * 0x100)
 #define CSI_PHY_S2P_WIDTH(v)		((v) << 8)
 #define CSI_PHY_S2P_DELAY(v)		((v) << 16)
-#define CSI_PHY_MIPIRX			0xa12c
+#define CSI_PHY_MIPIRX(i)			(0xa12c + (i) * 0x100)
 #define CSI_PHY_MIPIRX_LP_DATA(m)	((m) << 8)
 #define CSI_PHY_MIPIRX_LP_CLK		BIT(12)
 #define CSI_PHY_MIPIRX_LP_DEBOUNCE	BIT(16)
 
-/* MIPI port 0 */
-#define CSI_PORT_CTL			0xb000
+/* MIPI port, 0x400 between the two */
+#define CSI_PORT_CTL(i)			(0xb000 + (i) * 0x400)
 #define CSI_PORT_CTL_EN			BIT(0)
 #define CSI_PORT_CTL_LANES(n)		((n) << 8)
 #define CSI_PORT_CTL_TWO_PIXELS		BIT(31)
-#define CSI_PORT_LANE_MAP		0xb004
-#define CSI_PORT_LANE_MAP_1TO1		0x3210
-#define CSI_PORT_MIPI_CFG		0xb100
+#define CSI_PORT_LANE_MAP(i)		(0xb004 + (i) * 0x400)
+#define CSI_PORT_LANE_MAP_PHY(i)	((i) ? 0x7654 : 0x3210)
+#define CSI_PORT_MIPI_CFG(i)		(0xb100 + (i) * 0x400)
 #define CSI_PORT_MIPI_CFG_UNPACK	BIT(0)
-#define CSI_PORT_MIPI_DI		0xb108
-#define CSI_PORT_MIPI_TRIG		0xb110
+#define CSI_PORT_MIPI_DI(i)		(0xb108 + (i) * 0x400)
+#define CSI_PORT_MIPI_TRIG(i)		(0xb110 + (i) * 0x400)
 #define CSI_PORT_MIPI_TRIG_SYNC		GENMASK(3, 0)
 #define CSI_PORT_MIPI_TRIG_IMAGE	GENMASK(19, 17)
 
 #define CSI_MOD_RATE			300000000
 #define CSI_MAX_LANES			4
+#define CSI_NUM_INPUTS			2
 
 struct a133_csi_format {
 	u32 pixelformat;
@@ -160,14 +165,44 @@ struct a133_csi_format {
 	u8 bytes_per_pixel;
 };
 
+/*
+ * The DMA format has to fit the data: with 10 bit data, the 8 bit one also writes
+ * 16 bits per pixel, twice as much as the buffer can hold.
+ */
 static const struct a133_csi_format a133_csi_formats[] = {
 	{ V4L2_PIX_FMT_SBGGR8, MEDIA_BUS_FMT_SBGGR8_1X8, MIPI_CSI2_DT_RAW8, 0, 1 },
 	{ V4L2_PIX_FMT_SBGGR10, MEDIA_BUS_FMT_SBGGR10_1X10, MIPI_CSI2_DT_RAW10, 1, 2 },
+	{ V4L2_PIX_FMT_SGBRG10, MEDIA_BUS_FMT_SGBRG10_1X10, MIPI_CSI2_DT_RAW10, 1, 2 },
+	{ V4L2_PIX_FMT_SGRBG10, MEDIA_BUS_FMT_SGRBG10_1X10, MIPI_CSI2_DT_RAW10, 1, 2 },
+	{ V4L2_PIX_FMT_SRGGB10, MEDIA_BUS_FMT_SRGGB10_1X10, MIPI_CSI2_DT_RAW10, 1, 2 },
 };
 
 struct a133_csi_buffer {
 	struct vb2_v4l2_buffer vb;
 	struct list_head list;
+};
+
+struct a133_csi;
+
+struct a133_csi_input {
+	struct a133_csi *csi;
+	unsigned int index;
+
+	struct video_device *vdev;
+	struct media_pad pad;
+	struct vb2_queue queue;
+	struct list_head buffers;	/* protected by csi->buf_lock */
+	struct v4l2_subdev *sensor;
+	unsigned int sensor_pad;
+	unsigned int num_lanes;		/* 0: not used */
+
+	const struct a133_csi_format *fmt;
+	struct v4l2_pix_format pix;
+};
+
+struct a133_csi_connection {
+	struct v4l2_async_connection base;
+	struct a133_csi_input *input;
 };
 
 struct a133_csi {
@@ -183,22 +218,15 @@ struct a133_csi {
 	struct media_device mdev;
 	struct v4l2_device v4l2_dev;
 	struct v4l2_async_notifier notifier;
-	struct video_device *vdev;
-	struct media_pad pad;
-	struct vb2_queue queue;
-	struct v4l2_subdev *sensor;
-	unsigned int sensor_pad;
-	unsigned int num_lanes;
+	struct a133_csi_input inputs[CSI_NUM_INPUTS];
 
-	struct mutex lock;	/* video device and queue */
-	const struct a133_csi_format *fmt;
-	struct v4l2_pix_format pix;
+	struct mutex lock;		/* video devices and queues */
+	struct a133_csi_input *cur;	/* the one that is streaming */
 	bool running;
 
-	spinlock_t buf_lock;	/* everything below */
-	struct list_head buffers;
-	struct a133_csi_buffer *active;		/* being written */
-	struct a133_csi_buffer *next;		/* in the address register */
+	spinlock_t buf_lock;		/* everything below */
+	struct a133_csi_buffer *active;	/* being written */
+	struct a133_csi_buffer *next;	/* in the address register */
 	unsigned int sequence;
 };
 
@@ -245,7 +273,7 @@ static irqreturn_t a133_csi_irq(int irq, void *data)
 			buf->vb.sequence = csi->sequence - 1;
 			buf->vb.field = V4L2_FIELD_NONE;
 			vb2_set_plane_payload(&buf->vb.vb2_buf, 0,
-					      csi->pix.sizeimage);
+					      csi->cur->pix.sizeimage);
 			vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
 			csi->active = NULL;
 		}
@@ -257,12 +285,13 @@ static irqreturn_t a133_csi_irq(int irq, void *data)
 
 		/* The end of the last frame was missed: use its buffer again */
 		if (csi->active && csi->active != csi->next)
-			list_add_tail(&csi->active->list, &csi->buffers);
+			list_add_tail(&csi->active->list,
+				      &csi->cur->buffers);
 
 		csi->sequence++;
 		csi->active = csi->next;
 
-		buf = list_first_entry_or_null(&csi->buffers,
+		buf = list_first_entry_or_null(&csi->cur->buffers,
 					       struct a133_csi_buffer, list);
 		if (buf) {
 			list_del(&buf->list);
@@ -310,16 +339,17 @@ static int a133_csi_power_on(struct a133_csi *csi)
 		goto err_isp;
 
 	writel(CSI_CCU_MODE_MCSI | CSI_CCU_MODE_POST, csi->regs + CSI_CCU_MODE);
-	writel(CSI_CCU_PARSER_CLK_PARSER0 | CSI_CCU_PARSER_CLK_COMBO0,
-	       csi->regs + CSI_CCU_PARSER_CLK);
+	writel(CSI_CCU_PARSER_CLK_PARSER(csi->cur->index) |
+	       CSI_CCU_PARSER_CLK_COMBO0, csi->regs + CSI_CCU_PARSER_CLK);
 	writel(CSI_CCU_ISP_CLK_ISP0 | CSI_CCU_ISP_CLK_BRIDGE0,
 	       csi->regs + CSI_CCU_ISP_CLK);
 	writel(CSI_CCU_POST_CLK_DMA0 | CSI_CCU_POST_CLK_VIPP0 |
 	       CSI_CCU_POST_CLK_POST0, csi->regs + CSI_CCU_POST_CLK);
 
-	/* Parser 0 to ISP 0 to scaler 0, which always feeds DMA 0 */
+	/* Parser to ISP 0 to scaler 0, which always feeds DMA 0 */
 	writel(CSI_TOP_EN_TOP | CSI_TOP_EN_ISP_BRIDGE, csi->regs + CSI_TOP_EN);
-	writel(0, csi->regs + CSI_TOP_ISP0_INPUT0);
+	writel(CSI_TOP_ISP0_INPUT0_PARSER(csi->cur->index),
+	       csi->regs + CSI_TOP_ISP0_INPUT0);
 	writel(0, csi->regs + CSI_TOP_VIPP0_INPUT);
 	writel(CSI_TOP_MBUS_REQ_MAX_ALL, csi->regs + CSI_TOP_MBUS_REQ_MAX);
 
@@ -347,7 +377,8 @@ static void a133_csi_power_off(struct a133_csi *csi)
 
 static void a133_csi_phy_start(struct a133_csi *csi)
 {
-	u32 lanes = GENMASK(csi->num_lanes - 1, 0);
+	u32 lanes = GENMASK(csi->cur->num_lanes - 1, 0);
+	unsigned int i = csi->cur->index;
 	u32 val;
 
 	val = CSI_PHY_TOP_VREF_0P9(1) | CSI_PHY_TOP_VREF_0P2(2);
@@ -364,60 +395,65 @@ static void a133_csi_phy_start(struct a133_csi *csi)
 
 	writel(CSI_PHY_CTL_DATA_LANES(lanes) | CSI_PHY_CTL_CLK_LANE |
 	       CSI_PHY_CTL_LP_PEFI | CSI_PHY_CTL_HS_PEFI(4) |
-	       CSI_PHY_CTL_IBIAS_EN, csi->regs + CSI_PHY_CTL);
-	writel(CSI_PHY_OFSCAL0_SOFT, csi->regs + CSI_PHY_OFSCAL0);
-	writel(CSI_PHY_OFSCAL1_SET(0x13), csi->regs + CSI_PHY_OFSCAL1);
+	       CSI_PHY_CTL_IBIAS_EN, csi->regs + CSI_PHY_CTL(i));
+	writel(CSI_PHY_OFSCAL0_SOFT, csi->regs + CSI_PHY_OFSCAL0(i));
+	writel(CSI_PHY_OFSCAL1_SET(0x13), csi->regs + CSI_PHY_OFSCAL1(i));
 	/* The PHY switches termination and high speed mode on its own */
-	writel(0, csi->regs + CSI_PHY_DESKEW);
-	writel(0, csi->regs + CSI_PHY_TERM);
-	writel(0, csi->regs + CSI_PHY_HS);
+	writel(0, csi->regs + CSI_PHY_DESKEW(i));
+	writel(0, csi->regs + CSI_PHY_TERM(i));
+	writel(0, csi->regs + CSI_PHY_HS(i));
 	writel(CSI_PHY_S2P_WIDTH(3) | CSI_PHY_S2P_DELAY(0x28),
-	       csi->regs + CSI_PHY_S2P);
+	       csi->regs + CSI_PHY_S2P(i));
 	writel(CSI_PHY_MIPIRX_LP_DATA(lanes) | CSI_PHY_MIPIRX_LP_CLK |
-	       CSI_PHY_MIPIRX_LP_DEBOUNCE, csi->regs + CSI_PHY_MIPIRX);
-	a133_csi_set(csi, CSI_PHY_CTL, CSI_PHY_CTL_EN);
+	       CSI_PHY_MIPIRX_LP_DEBOUNCE, csi->regs + CSI_PHY_MIPIRX(i));
+	a133_csi_set(csi, CSI_PHY_CTL(i), CSI_PHY_CTL_EN);
 }
 
 static void a133_csi_port_start(struct a133_csi *csi)
 {
-	u32 ctl = CSI_PORT_CTL_LANES(csi->num_lanes) | CSI_PORT_CTL_TWO_PIXELS;
+	struct a133_csi_input *input = csi->cur;
+	unsigned int i = input->index;
+	u32 ctl = CSI_PORT_CTL_LANES(input->num_lanes) | CSI_PORT_CTL_TWO_PIXELS;
 
-	writel(ctl, csi->regs + CSI_PORT_CTL);
-	writel(CSI_PORT_LANE_MAP_1TO1 & GENMASK(4 * csi->num_lanes - 1, 0),
-	       csi->regs + CSI_PORT_LANE_MAP);
-	writel(CSI_PORT_MIPI_CFG_UNPACK, csi->regs + CSI_PORT_MIPI_CFG);
-	writel(csi->fmt->data_type, csi->regs + CSI_PORT_MIPI_DI);
+	writel(ctl, csi->regs + CSI_PORT_CTL(i));
+	writel(CSI_PORT_LANE_MAP_PHY(i) & GENMASK(4 * input->num_lanes - 1, 0),
+	       csi->regs + CSI_PORT_LANE_MAP(i));
+	writel(CSI_PORT_MIPI_CFG_UNPACK, csi->regs + CSI_PORT_MIPI_CFG(i));
+	writel(input->fmt->data_type, csi->regs + CSI_PORT_MIPI_DI(i));
 	writel(CSI_PORT_MIPI_TRIG_SYNC | CSI_PORT_MIPI_TRIG_IMAGE,
-	       csi->regs + CSI_PORT_MIPI_TRIG);
-	writel(ctl | CSI_PORT_CTL_EN, csi->regs + CSI_PORT_CTL);
+	       csi->regs + CSI_PORT_MIPI_TRIG(i));
+	writel(ctl | CSI_PORT_CTL_EN, csi->regs + CSI_PORT_CTL(i));
 }
 
 static void a133_csi_parser_start(struct a133_csi *csi)
 {
+	struct a133_csi_input *input = csi->cur;
+	unsigned int i = input->index;
 	u32 en = CSI_PRS_EN_PCLK | CSI_PRS_EN_PRS | CSI_PRS_EN_MODE_MCSI;
 
-	writel(en, csi->regs + CSI_PRS_EN);
-	writel(0, csi->regs + CSI_PRS_MCSI_IF);
-	writel(en | CSI_PRS_EN_MCSI, csi->regs + CSI_PRS_EN);
-	writel(CSI_PRS_CH0_INFMT_RAW, csi->regs + CSI_PRS_CH0_INFMT);
-	writel(CSI_PRS_SIZE(csi->pix.width), csi->regs + CSI_PRS_CH0_HSIZE);
-	writel(CSI_PRS_SIZE(csi->pix.height), csi->regs + CSI_PRS_CH0_VSIZE);
-	writel(CSI_PRS_CAP_CH0_VIDEO, csi->regs + CSI_PRS_CAP);
+	writel(en, csi->regs + CSI_PRS_EN(i));
+	writel(0, csi->regs + CSI_PRS_MCSI_IF(i));
+	writel(en | CSI_PRS_EN_MCSI, csi->regs + CSI_PRS_EN(i));
+	writel(CSI_PRS_CH0_INFMT_RAW, csi->regs + CSI_PRS_CH0_INFMT(i));
+	writel(CSI_PRS_SIZE(input->pix.width), csi->regs + CSI_PRS_CH0_HSIZE(i));
+	writel(CSI_PRS_SIZE(input->pix.height), csi->regs + CSI_PRS_CH0_VSIZE(i));
+	writel(CSI_PRS_CAP_CH0_VIDEO, csi->regs + CSI_PRS_CAP(i));
 }
 
 static void a133_csi_dma_start(struct a133_csi *csi)
 {
+	struct a133_csi_input *input = csi->cur;
 	u32 irqs = CSI_DMA_INT_FRAME_DONE | CSI_DMA_INT_FIFO_OVERFLOW |
 		   CSI_DMA_INT_HBLANK_OVERFLOW | CSI_DMA_INT_VSYNC;
 	u32 en = CSI_DMA_EN_DMA | CSI_DMA_EN_FRAME_COUNT;
 
-	writel(CSI_DMA_CFG_FIELD_EITHER | CSI_DMA_CFG_FMT(csi->fmt->dma_format),
+	writel(CSI_DMA_CFG_FIELD_EITHER | CSI_DMA_CFG_FMT(input->fmt->dma_format),
 	       csi->regs + CSI_DMA_CFG);
-	writel(CSI_DMA_SIZE(csi->pix.width), csi->regs + CSI_DMA_HSIZE);
-	writel(CSI_DMA_SIZE(csi->pix.height), csi->regs + CSI_DMA_VSIZE);
-	writel(csi->pix.bytesperline | csi->pix.bytesperline << 16,
+	writel(CSI_DMA_SIZE(input->pix.width), csi->regs + CSI_DMA_HSIZE);
+	writel(CSI_DMA_SIZE(input->pix.height), csi->regs + CSI_DMA_VSIZE);
+	writel(input->pix.bytesperline | input->pix.bytesperline << 16,
 	       csi->regs + CSI_DMA_BUF_LEN);
-	writel(csi->pix.width | csi->pix.height << 16,
+	writel(input->pix.width | input->pix.height << 16,
 	       csi->regs + CSI_DMA_FLIP_SIZE);
 	writel(en, csi->regs + CSI_DMA_EN);
 
@@ -425,7 +461,7 @@ static void a133_csi_dma_start(struct a133_csi *csi)
 		struct a133_csi_buffer *buf;
 
 		/* vb2 doesn't start with less than min_queued_buffers */
-		buf = list_first_entry(&csi->buffers, struct a133_csi_buffer,
+		buf = list_first_entry(&input->buffers, struct a133_csi_buffer,
 				       list);
 		list_del(&buf->list);
 		csi->active = NULL;
@@ -440,13 +476,16 @@ static void a133_csi_dma_start(struct a133_csi *csi)
 /* Stop the hardware and put the buffers it had back in front of the queue */
 static void a133_csi_hw_stop(struct a133_csi *csi)
 {
+	struct a133_csi_input *input = csi->cur;
+	unsigned int i = input->index;
+
 	/* Waits for a running handler, which needs the clocks */
 	disable_irq(csi->irq);
 
-	writel(0, csi->regs + CSI_PRS_CAP);
-	writel(0, csi->regs + CSI_PRS_EN);
-	writel(0, csi->regs + CSI_PORT_CTL);
-	writel(0, csi->regs + CSI_PHY_CTL);
+	writel(0, csi->regs + CSI_PRS_CAP(i));
+	writel(0, csi->regs + CSI_PRS_EN(i));
+	writel(0, csi->regs + CSI_PORT_CTL(i));
+	writel(0, csi->regs + CSI_PHY_CTL(i));
 	writel(0, csi->regs + CSI_PHY_TOP);
 	writel(0, csi->regs + CSI_DMA_INT_EN);
 	writel(0, csi->regs + CSI_DMA_EN);
@@ -454,9 +493,9 @@ static void a133_csi_hw_stop(struct a133_csi *csi)
 
 	guard(spinlock_irq)(&csi->buf_lock);
 	if (csi->next)
-		list_add(&csi->next->list, &csi->buffers);
+		list_add(&csi->next->list, &input->buffers);
 	if (csi->active && csi->active != csi->next)
-		list_add(&csi->active->list, &csi->buffers);
+		list_add(&csi->active->list, &input->buffers);
 	csi->next = NULL;
 	csi->active = NULL;
 }
@@ -475,7 +514,7 @@ static int a133_csi_start(struct a133_csi *csi)
 	a133_csi_parser_start(csi);
 	enable_irq(csi->irq);
 
-	ret = v4l2_subdev_call(csi->sensor, video, s_stream, 1);
+	ret = v4l2_subdev_call(csi->cur->sensor, video, s_stream, 1);
 	if (ret) {
 		dev_err(csi->dev, "failed to start the sensor: %d\n", ret);
 		a133_csi_hw_stop(csi);
@@ -492,7 +531,7 @@ static void a133_csi_stop(struct a133_csi *csi)
 	if (!csi->running)
 		return;
 
-	v4l2_subdev_call(csi->sensor, video, s_stream, 0);
+	v4l2_subdev_call(csi->cur->sensor, video, s_stream, 0);
 	a133_csi_hw_stop(csi);
 	csi->running = false;
 }
@@ -503,22 +542,22 @@ static int a133_csi_queue_setup(struct vb2_queue *vq, unsigned int *num_buffers,
 				unsigned int *num_planes, unsigned int sizes[],
 				struct device *alloc_devs[])
 {
-	struct a133_csi *csi = vb2_get_drv_priv(vq);
+	struct a133_csi_input *input = vb2_get_drv_priv(vq);
 
 	if (*num_planes)
-		return sizes[0] < csi->pix.sizeimage ? -EINVAL : 0;
+		return sizes[0] < input->pix.sizeimage ? -EINVAL : 0;
 
 	*num_planes = 1;
-	sizes[0] = csi->pix.sizeimage;
+	sizes[0] = input->pix.sizeimage;
 
 	return 0;
 }
 
 static int a133_csi_buf_prepare(struct vb2_buffer *vb)
 {
-	struct a133_csi *csi = vb2_get_drv_priv(vb->vb2_queue);
+	struct a133_csi_input *input = vb2_get_drv_priv(vb->vb2_queue);
 
-	if (vb2_plane_size(vb, 0) < csi->pix.sizeimage)
+	if (vb2_plane_size(vb, 0) < input->pix.sizeimage)
 		return -EINVAL;
 
 	return 0;
@@ -531,19 +570,19 @@ static struct a133_csi_buffer *vb_to_buffer(struct vb2_buffer *vb)
 
 static void a133_csi_buf_queue(struct vb2_buffer *vb)
 {
-	struct a133_csi *csi = vb2_get_drv_priv(vb->vb2_queue);
+	struct a133_csi_input *input = vb2_get_drv_priv(vb->vb2_queue);
 
-	guard(spinlock_irqsave)(&csi->buf_lock);
-	list_add_tail(&vb_to_buffer(vb)->list, &csi->buffers);
+	guard(spinlock_irqsave)(&input->csi->buf_lock);
+	list_add_tail(&vb_to_buffer(vb)->list, &input->buffers);
 }
 
-static void a133_csi_return_buffers(struct a133_csi *csi,
+static void a133_csi_return_buffers(struct a133_csi_input *input,
 				    enum vb2_buffer_state state)
 {
 	struct a133_csi_buffer *buf, *tmp;
 
-	guard(spinlock_irq)(&csi->buf_lock);
-	list_for_each_entry_safe(buf, tmp, &csi->buffers, list) {
+	guard(spinlock_irq)(&input->csi->buf_lock);
+	list_for_each_entry_safe(buf, tmp, &input->buffers, list) {
 		list_del(&buf->list);
 		vb2_buffer_done(&buf->vb.vb2_buf, state);
 	}
@@ -551,13 +590,20 @@ static void a133_csi_return_buffers(struct a133_csi *csi,
 
 static int a133_csi_start_streaming(struct vb2_queue *vq, unsigned int count)
 {
-	struct a133_csi *csi = vb2_get_drv_priv(vq);
+	struct a133_csi_input *input = vb2_get_drv_priv(vq);
+	struct a133_csi *csi = input->csi;
 	int ret;
 
-	ret = video_device_pipeline_alloc_start(csi->vdev);
+	if (csi->cur) {
+		ret = -EBUSY;
+		goto err_buffers;
+	}
+
+	ret = video_device_pipeline_alloc_start(input->vdev);
 	if (ret)
 		goto err_buffers;
 
+	csi->cur = input;
 	csi->sequence = 0;
 	ret = a133_csi_start(csi);
 	if (ret)
@@ -566,19 +612,21 @@ static int a133_csi_start_streaming(struct vb2_queue *vq, unsigned int count)
 	return 0;
 
 err_pipeline:
-	video_device_pipeline_stop(csi->vdev);
+	csi->cur = NULL;
+	video_device_pipeline_stop(input->vdev);
 err_buffers:
-	a133_csi_return_buffers(csi, VB2_BUF_STATE_QUEUED);
+	a133_csi_return_buffers(input, VB2_BUF_STATE_QUEUED);
 	return ret;
 }
 
 static void a133_csi_stop_streaming(struct vb2_queue *vq)
 {
-	struct a133_csi *csi = vb2_get_drv_priv(vq);
+	struct a133_csi_input *input = vb2_get_drv_priv(vq);
 
-	a133_csi_stop(csi);
-	video_device_pipeline_stop(csi->vdev);
-	a133_csi_return_buffers(csi, VB2_BUF_STATE_ERROR);
+	a133_csi_stop(input->csi);
+	input->csi->cur = NULL;
+	video_device_pipeline_stop(input->vdev);
+	a133_csi_return_buffers(input, VB2_BUF_STATE_ERROR);
 }
 
 static const struct vb2_ops a133_csi_vb2_ops = {
@@ -591,13 +639,46 @@ static const struct vb2_ops a133_csi_vb2_ops = {
 
 /* Video device: the sensor decides about sizes, so ask it */
 
-static const struct a133_csi_format *a133_csi_find_format(u32 pixelformat)
+static bool a133_csi_sensor_has(struct a133_csi_input *input, u32 code)
+{
+	struct v4l2_subdev_mbus_code_enum mce = {
+		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
+		.pad = input->sensor_pad,
+	};
+
+	while (!v4l2_subdev_call_state_active(input->sensor, pad,
+					      enum_mbus_code, &mce)) {
+		if (mce.code == code)
+			return true;
+		mce.index++;
+	}
+
+	return false;
+}
+
+/* The format with this number, of those the sensor can deliver */
+static const struct a133_csi_format *
+a133_csi_get_format(struct a133_csi_input *input, unsigned int index)
 {
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(a133_csi_formats); i++)
-		if (a133_csi_formats[i].pixelformat == pixelformat)
+		if (a133_csi_sensor_has(input, a133_csi_formats[i].code) &&
+		    !index--)
 			return &a133_csi_formats[i];
+
+	return NULL;
+}
+
+static const struct a133_csi_format *
+a133_csi_find_format(struct a133_csi_input *input, u32 pixelformat)
+{
+	const struct a133_csi_format *fmt;
+	unsigned int i;
+
+	for (i = 0; (fmt = a133_csi_get_format(input, i)); i++)
+		if (fmt->pixelformat == pixelformat)
+			return fmt;
 
 	return NULL;
 }
@@ -630,35 +711,39 @@ static int a133_csi_querycap(struct file *file, void *priv,
 static int a133_csi_enum_fmt(struct file *file, void *priv,
 			     struct v4l2_fmtdesc *f)
 {
-	if (f->index >= ARRAY_SIZE(a133_csi_formats))
+	struct a133_csi_input *input = video_drvdata(file);
+	const struct a133_csi_format *fmt;
+
+	fmt = a133_csi_get_format(input, f->index);
+	if (!fmt)
 		return -EINVAL;
 
-	f->pixelformat = a133_csi_formats[f->index].pixelformat;
+	f->pixelformat = fmt->pixelformat;
 
 	return 0;
 }
 
 static int a133_csi_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct a133_csi *csi = video_drvdata(file);
+	struct a133_csi_input *input = video_drvdata(file);
 
-	f->fmt.pix = csi->pix;
+	f->fmt.pix = input->pix;
 
 	return 0;
 }
 
-static int a133_csi_sensor_size(struct a133_csi *csi, u32 code,
+static int a133_csi_sensor_size(struct a133_csi_input *input, u32 code,
 				unsigned int index, u32 *width, u32 *height)
 {
 	struct v4l2_subdev_frame_size_enum fse = {
 		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
 		.index = index,
-		.pad = csi->sensor_pad,
+		.pad = input->sensor_pad,
 		.code = code,
 	};
 	int ret;
 
-	ret = v4l2_subdev_call_state_active(csi->sensor, pad, enum_frame_size,
+	ret = v4l2_subdev_call_state_active(input->sensor, pad, enum_frame_size,
 					    &fse);
 	if (ret)
 		return ret;
@@ -671,7 +756,7 @@ static int a133_csi_sensor_size(struct a133_csi *csi, u32 code,
 
 static int a133_csi_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct a133_csi *csi = video_drvdata(file);
+	struct a133_csi_input *input = video_drvdata(file);
 	struct v4l2_pix_format *pix = &f->fmt.pix;
 	const struct a133_csi_format *fmt;
 	struct v4l2_mbus_framefmt mbus;
@@ -679,10 +764,13 @@ static int a133_csi_try_fmt(struct file *file, void *priv, struct v4l2_format *f
 	u64 error, best = U64_MAX;
 	unsigned int i;
 
-	fmt = a133_csi_find_format(pix->pixelformat) ?: &a133_csi_formats[0];
+	fmt = a133_csi_find_format(input, pix->pixelformat) ?:
+	      a133_csi_get_format(input, 0);
+	if (!fmt)
+		return -EINVAL;
 
 	/* The nearest size, like sensors choose it */
-	for (i = 0; !a133_csi_sensor_size(csi, fmt->code, i, &width, &height); i++) {
+	for (i = 0; !a133_csi_sensor_size(input, fmt->code, i, &width, &height); i++) {
 		error = (u64)abs_diff(width, pix->width) +
 			abs_diff(height, pix->height);
 		if (error < best) {
@@ -704,20 +792,20 @@ static int a133_csi_try_fmt(struct file *file, void *priv, struct v4l2_format *f
 	return a133_csi_fill_format(fmt, &mbus, pix);
 }
 
-static int a133_csi_apply_fmt(struct a133_csi *csi,
+static int a133_csi_apply_fmt(struct a133_csi_input *input,
 			      const struct a133_csi_format *fmt,
 			      struct v4l2_pix_format *pix)
 {
 	struct v4l2_subdev_format sfmt = {
 		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
-		.pad = csi->sensor_pad,
+		.pad = input->sensor_pad,
 	};
 	struct v4l2_subdev_state *state;
 	int ret;
 
 	v4l2_fill_mbus_format(&sfmt.format, pix, fmt->code);
-	state = v4l2_subdev_lock_and_get_active_state(csi->sensor);
-	ret = v4l2_subdev_call(csi->sensor, pad, set_fmt, NULL, state, &sfmt);
+	state = v4l2_subdev_lock_and_get_active_state(input->sensor);
+	ret = v4l2_subdev_call(input->sensor, pad, set_fmt, NULL, state, &sfmt);
 	if (state)
 		v4l2_subdev_unlock_state(state);
 	if (ret)
@@ -727,41 +815,42 @@ static int a133_csi_apply_fmt(struct a133_csi *csi,
 	if (ret)
 		return ret;
 
-	csi->fmt = fmt;
-	csi->pix = *pix;
+	input->fmt = fmt;
+	input->pix = *pix;
 
 	return 0;
 }
 
 static int a133_csi_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
-	struct a133_csi *csi = video_drvdata(file);
+	struct a133_csi_input *input = video_drvdata(file);
 	int ret;
 
-	if (vb2_is_busy(&csi->queue))
+	if (vb2_is_busy(&input->queue))
 		return -EBUSY;
 
 	ret = a133_csi_try_fmt(file, priv, f);
 	if (ret)
 		return ret;
 
-	return a133_csi_apply_fmt(csi, a133_csi_find_format(f->fmt.pix.pixelformat),
+	return a133_csi_apply_fmt(input,
+				  a133_csi_find_format(input, f->fmt.pix.pixelformat),
 				  &f->fmt.pix);
 }
 
 static int a133_csi_enum_framesizes(struct file *file, void *priv,
 				    struct v4l2_frmsizeenum *fsize)
 {
-	struct a133_csi *csi = video_drvdata(file);
+	struct a133_csi_input *input = video_drvdata(file);
 	const struct a133_csi_format *fmt;
 
-	fmt = a133_csi_find_format(fsize->pixel_format);
+	fmt = a133_csi_find_format(input, fsize->pixel_format);
 	if (!fmt)
 		return -EINVAL;
 
 	fsize->type = V4L2_FRMSIZE_TYPE_DISCRETE;
 
-	return a133_csi_sensor_size(csi, fmt->code, fsize->index,
+	return a133_csi_sensor_size(input, fmt->code, fsize->index,
 				    &fsize->discrete.width,
 				    &fsize->discrete.height);
 }
@@ -822,14 +911,22 @@ static const struct v4l2_file_operations a133_csi_fops = {
 	.unlocked_ioctl = video_ioctl2,
 };
 
-static int a133_csi_register_video(struct a133_csi *csi)
+static int a133_csi_register_video(struct a133_csi_input *input)
 {
 	struct v4l2_pix_format pix = { .width = 8192, .height = 8192 };
+	const struct a133_csi_format *fmt;
 	struct video_device *vdev;
 	int ret;
 
+	fmt = a133_csi_get_format(input, 0);
+	if (!fmt) {
+		dev_err(input->csi->dev, "no known format from %s\n",
+			input->sensor->name);
+		return -EINVAL;
+	}
+
 	/* Start with the largest size */
-	ret = a133_csi_apply_fmt(csi, &a133_csi_formats[0], &pix);
+	ret = a133_csi_apply_fmt(input, fmt, &pix);
 	if (ret)
 		return ret;
 
@@ -837,91 +934,91 @@ static int a133_csi_register_video(struct a133_csi *csi)
 	if (!vdev)
 		return -ENOMEM;
 
-	strscpy(vdev->name, "sun50i-a133-csi", sizeof(vdev->name));
+	snprintf(vdev->name, sizeof(vdev->name), "sun50i-a133-csi%u",
+		 input->index);
 	vdev->fops = &a133_csi_fops;
 	vdev->ioctl_ops = &a133_csi_ioctl_ops;
 	vdev->release = video_device_release;
-	vdev->v4l2_dev = &csi->v4l2_dev;
-	vdev->ctrl_handler = csi->sensor->ctrl_handler;
-	vdev->queue = &csi->queue;
-	vdev->lock = &csi->lock;
+	vdev->v4l2_dev = &input->csi->v4l2_dev;
+	vdev->ctrl_handler = input->sensor->ctrl_handler;
+	vdev->queue = &input->queue;
+	vdev->lock = &input->csi->lock;
 	vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
-	video_set_drvdata(vdev, csi);
+	video_set_drvdata(vdev, input);
 
-	csi->pad.flags = MEDIA_PAD_FL_SINK;
-	ret = media_entity_pads_init(&vdev->entity, 1, &csi->pad);
+	input->pad.flags = MEDIA_PAD_FL_SINK;
+	ret = media_entity_pads_init(&vdev->entity, 1, &input->pad);
 	if (ret)
 		goto err_release;
 
-	csi->vdev = vdev;
+	input->vdev = vdev;
 	ret = video_register_device(vdev, VFL_TYPE_VIDEO, -1);
 	if (ret)
 		goto err_release;
 
 	/* Links need both entities to be registered */
-	ret = media_create_pad_link(&csi->sensor->entity, csi->sensor_pad,
+	ret = media_create_pad_link(&input->sensor->entity, input->sensor_pad,
 				    &vdev->entity, 0,
 				    MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE);
 	if (ret) {
-		csi->vdev = NULL;
+		input->vdev = NULL;
 		vb2_video_unregister_device(vdev);
 	}
 
 	return ret;
 
 err_release:
-	csi->vdev = NULL;
+	input->vdev = NULL;
 	video_device_release(vdev);
 	return ret;
 }
 
-static struct a133_csi *notifier_to_csi(struct v4l2_async_notifier *notifier)
+static struct a133_csi_input *
+connection_to_input(struct v4l2_async_connection *asc)
 {
-	return container_of(notifier, struct a133_csi, notifier);
+	return container_of(asc, struct a133_csi_connection, base)->input;
 }
 
+/* A camera can be used without waiting for the other one */
 static int a133_csi_bound(struct v4l2_async_notifier *notifier,
 			  struct v4l2_subdev *sd,
 			  struct v4l2_async_connection *asc)
 {
-	struct a133_csi *csi = notifier_to_csi(notifier);
-	int pad;
+	struct a133_csi_input *input = connection_to_input(asc);
+	int pad, ret;
 
 	pad = media_entity_get_fwnode_pad(&sd->entity, sd->fwnode,
 					  MEDIA_PAD_FL_SOURCE);
 	if (pad < 0)
 		return pad;
 
-	csi->sensor = sd;
-	csi->sensor_pad = pad;
+	input->sensor = sd;
+	input->sensor_pad = pad;
 
-	return 0;
+	ret = a133_csi_register_video(input);
+	if (ret)
+		input->sensor = NULL;
+
+	return ret;
 }
 
 static void a133_csi_unbind(struct v4l2_async_notifier *notifier,
 			    struct v4l2_subdev *sd,
 			    struct v4l2_async_connection *asc)
 {
-	struct a133_csi *csi = notifier_to_csi(notifier);
+	struct a133_csi_input *input = connection_to_input(asc);
 
 	/* This also stops a running stream */
-	if (csi->vdev)
-		vb2_video_unregister_device(csi->vdev);
-	csi->vdev = NULL;
-	csi->sensor = NULL;
+	if (input->vdev)
+		vb2_video_unregister_device(input->vdev);
+	input->vdev = NULL;
+	input->sensor = NULL;
 }
 
 static int a133_csi_complete(struct v4l2_async_notifier *notifier)
 {
-	struct a133_csi *csi = notifier_to_csi(notifier);
-	int ret;
-
-	ret = a133_csi_register_video(csi);
-	if (ret)
-		return ret;
-
 	/* For the focus motor, which isn't part of the video device */
-	return v4l2_device_register_subdev_nodes(&csi->v4l2_dev);
+	return v4l2_device_register_subdev_nodes(notifier->v4l2_dev);
 }
 
 static const struct v4l2_async_notifier_operations a133_csi_notifier_ops = {
@@ -930,31 +1027,33 @@ static const struct v4l2_async_notifier_operations a133_csi_notifier_ops = {
 	.complete = a133_csi_complete,
 };
 
-static int a133_csi_parse_endpoint(struct a133_csi *csi)
+static int a133_csi_parse_endpoint(struct a133_csi_input *input)
 {
 	struct v4l2_fwnode_endpoint vep = {
 		.bus_type = V4L2_MBUS_CSI2_DPHY,
 	};
-	struct v4l2_async_connection *asc;
+	struct a133_csi *csi = input->csi;
+	struct a133_csi_connection *conn;
 	struct fwnode_handle *ep;
 	unsigned int i;
 	int ret;
 
-	ep = fwnode_graph_get_endpoint_by_id(dev_fwnode(csi->dev), 0, 0, 0);
+	ep = fwnode_graph_get_endpoint_by_id(dev_fwnode(csi->dev),
+					     input->index, 0, 0);
 	if (!ep)
-		return dev_err_probe(csi->dev, -ENODEV, "no endpoint\n");
+		return 0;
 
 	ret = v4l2_fwnode_endpoint_parse(ep, &vep);
 	if (ret)
 		goto out;
 
-	csi->num_lanes = vep.bus.mipi_csi2.num_data_lanes;
-	if (!csi->num_lanes || csi->num_lanes > CSI_MAX_LANES) {
+	input->num_lanes = vep.bus.mipi_csi2.num_data_lanes;
+	if (!input->num_lanes || input->num_lanes > CSI_MAX_LANES) {
 		ret = -EINVAL;
 		goto out;
 	}
 
-	for (i = 0; i < csi->num_lanes; i++) {
+	for (i = 0; i < input->num_lanes; i++) {
 		if (vep.bus.mipi_csi2.data_lanes[i] != i + 1) {
 			dev_err(csi->dev, "lanes can't be reordered\n");
 			ret = -EINVAL;
@@ -962,18 +1061,42 @@ static int a133_csi_parse_endpoint(struct a133_csi *csi)
 		}
 	}
 
-	asc = v4l2_async_nf_add_fwnode_remote(&csi->notifier, ep,
-					      struct v4l2_async_connection);
-	ret = PTR_ERR_OR_ZERO(asc);
+	conn = v4l2_async_nf_add_fwnode_remote(&csi->notifier, ep,
+					       struct a133_csi_connection);
+	if (IS_ERR(conn))
+		ret = PTR_ERR(conn);
+	else
+		conn->input = input;
 out:
 	fwnode_handle_put(ep);
 	return ret;
+}
+
+static int a133_csi_init_queue(struct a133_csi_input *input)
+{
+	struct vb2_queue *queue = &input->queue;
+
+	INIT_LIST_HEAD(&input->buffers);
+
+	queue->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	queue->io_modes = VB2_MMAP | VB2_DMABUF;
+	queue->dev = input->csi->dev;
+	queue->drv_priv = input;
+	queue->buf_struct_size = sizeof(struct a133_csi_buffer);
+	queue->ops = &a133_csi_vb2_ops;
+	queue->mem_ops = &vb2_dma_contig_memops;
+	queue->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+	queue->min_queued_buffers = 2;
+	queue->lock = &input->csi->lock;
+
+	return vb2_queue_init(queue);
 }
 
 static int a133_csi_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct a133_csi *csi;
+	unsigned int i;
 	int ret;
 
 	csi = devm_kzalloc(dev, sizeof(*csi), GFP_KERNEL);
@@ -983,7 +1106,6 @@ static int a133_csi_probe(struct platform_device *pdev)
 	csi->dev = dev;
 	platform_set_drvdata(pdev, csi);
 	spin_lock_init(&csi->buf_lock);
-	INIT_LIST_HEAD(&csi->buffers);
 	ret = devm_mutex_init(dev, &csi->lock);
 	if (ret)
 		return ret;
@@ -1022,19 +1144,13 @@ static int a133_csi_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	csi->queue.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	csi->queue.io_modes = VB2_MMAP | VB2_DMABUF;
-	csi->queue.dev = dev;
-	csi->queue.drv_priv = csi;
-	csi->queue.buf_struct_size = sizeof(struct a133_csi_buffer);
-	csi->queue.ops = &a133_csi_vb2_ops;
-	csi->queue.mem_ops = &vb2_dma_contig_memops;
-	csi->queue.timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
-	csi->queue.min_queued_buffers = 2;
-	csi->queue.lock = &csi->lock;
-	ret = vb2_queue_init(&csi->queue);
-	if (ret)
-		return ret;
+	for (i = 0; i < CSI_NUM_INPUTS; i++) {
+		csi->inputs[i].csi = csi;
+		csi->inputs[i].index = i;
+		ret = a133_csi_init_queue(&csi->inputs[i]);
+		if (ret)
+			return ret;
+	}
 
 	csi->mdev.dev = dev;
 	strscpy(csi->mdev.model, "Allwinner A133 CSI", sizeof(csi->mdev.model));
@@ -1048,9 +1164,11 @@ static int a133_csi_probe(struct platform_device *pdev)
 	v4l2_async_nf_init(&csi->notifier, &csi->v4l2_dev);
 	csi->notifier.ops = &a133_csi_notifier_ops;
 
-	ret = a133_csi_parse_endpoint(csi);
-	if (ret)
-		goto err_nf;
+	for (i = 0; i < CSI_NUM_INPUTS; i++) {
+		ret = a133_csi_parse_endpoint(&csi->inputs[i]);
+		if (ret)
+			goto err_nf;
+	}
 
 	ret = media_device_register(&csi->mdev);
 	if (ret)
@@ -1099,12 +1217,12 @@ static int a133_csi_resume(struct device *dev)
 	int ret;
 
 	guard(mutex)(&csi->lock);
-	if (!vb2_start_streaming_called(&csi->queue))
+	if (!csi->cur)
 		return 0;
 
 	ret = a133_csi_start(csi);
 	if (ret)
-		vb2_queue_error(&csi->queue);
+		vb2_queue_error(&csi->cur->queue);
 
 	return ret;
 }
