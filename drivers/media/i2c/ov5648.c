@@ -1948,6 +1948,10 @@ static int ov5648_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 	struct ov5648_ctrls *ctrls = &sensor->ctrls;
 	int ret;
 
+	/* The registers can only be read while the sensor is on. */
+	if (pm_runtime_suspended(sensor->dev))
+		return 0;
+
 	switch (ctrl->id) {
 	case V4L2_CID_EXPOSURE_AUTO:
 		ret = ov5648_exposure_value(sensor, &ctrls->exposure->val);
