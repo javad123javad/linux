@@ -1216,6 +1216,34 @@ static int ov5648_isp_configure(struct ov5648_sensor *sensor)
 	if (ret)
 		return ret;
 
+	/*
+	 * The default auto exposure target is an average of about 47% of the
+	 * maximum. That overexposes linear raw data, so aim for about 25%.
+	 */
+	ret = ov5648_write(sensor, OV5648_WPT_REG, 0x40);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_BPT_REG, 0x38);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_WPT2_REG, 0x40);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_BPT2_REG, 0x38);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_VPT_HIGH_REG, 0x80);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_VPT_LOW_REG, 0x1c);
+	if (ret)
+		return ret;
+
 	return ov5648_write(sensor, OV5648_MANUAL_CTRL_REG,
 			    OV5648_MANUAL_CTRL_FRAME_DELAY(1));
 }
