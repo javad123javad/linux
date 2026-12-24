@@ -164,7 +164,8 @@
 
 &i2c2 {
 	pinctrl-names = "default";
-	pinctrl-0 = <&i2c2_pe_pins>;
+	/* Both cameras use the same clock pin, so it belongs to neither */
+	pinctrl-0 = <&i2c2_pe_pins>, <&csi_mclk_pe0_pin>;
 	status = "okay";
 
 	/*
@@ -180,8 +181,6 @@
 	camera@36 {
 		compatible = "ovti,ov5648";
 		reg = <0x36>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&csi_mclk_pe0_pin>;
 		clocks = <&ccu CLK_CSI0_MCLK>;
 		assigned-clocks = <&ccu CLK_CSI0_MCLK>;
 		assigned-clock-parents = <&dcxo24M>;
@@ -196,7 +195,29 @@
 			ov5648_out: endpoint {
 				data-lanes = <1 2>;
 				link-frequencies = /bits/ 64 <210000000 168000000>;
-				remote-endpoint = <&csi_in>;
+				remote-endpoint = <&csi_in0>;
+			};
+		};
+	};
+
+	/* Front camera */
+	camera@37 {
+		compatible = "galaxycore,gc02m2";
+		reg = <0x37>;
+		clocks = <&ccu CLK_CSI0_MCLK>;
+		assigned-clocks = <&ccu CLK_CSI0_MCLK>;
+		assigned-clock-parents = <&dcxo24M>;
+		assigned-clock-rates = <24000000>;
+		iovdd-supply = <&reg_dldo2>;
+		avdd-supply = <&reg_dldo3>;
+		powerdown-gpios = <&pio 4 6 GPIO_ACTIVE_LOW>; /* PE6 */
+		reset-gpios = <&pio 4 7 GPIO_ACTIVE_LOW>; /* PE7 */
+
+		port {
+			gc02m2_out: endpoint {
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <336000000>;
+				remote-endpoint = <&csi_in1>;
 			};
 		};
 	};
@@ -502,10 +523,26 @@
 &csi {
 	status = "okay";
 
-	port {
-		csi_in: endpoint {
-			data-lanes = <1 2>;
-			remote-endpoint = <&ov5648_out>;
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+
+			csi_in0: endpoint {
+				data-lanes = <1 2>;
+				remote-endpoint = <&ov5648_out>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+
+			csi_in1: endpoint {
+				data-lanes = <1>;
+				remote-endpoint = <&gc02m2_out>;
+			};
 		};
 	};
 };
