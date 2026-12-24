@@ -8,11 +8,13 @@
  */
 
 #include <linux/component.h>
+#include <linux/dma-map-ops.h>
 #include <linux/dma-mapping.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/of_graph.h>
+#include <linux/of_reserved_mem.h>
 #include <linux/platform_device.h>
 #include <linux/reset.h>
 
@@ -629,6 +631,23 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	}
 
 	/*
+	 * Buffers are allocated for the mixer, not for the display engine
+	 * device, so a memory region of the display engine has to be
+	 * assigned to the mixer as well to be of any use. How many buffers
+	 * are needed depends on the number of open windows, so the region
+	 * is only a reserve for when there is no other memory.
+	 */
+	if (drm_dev_dma_dev(drm) == dev) {
+		ret = of_reserved_mem_device_init_by_idx(dev, drm->dev->of_node, 0);
+		if (ret && ret != -ENODEV) {
+			dev_err(dev, "Couldn't claim our memory region\n");
+			goto err_disable_bus_clk;
+		}
+		if (!ret)
+			dma_coherent_set_last_resort(dev);
+	}
+
+	/*
 	 * It seems that we need to enforce that rate for whatever
 	 * reason for the mixer to be functional. Make sure it's the
 	 * case.
@@ -686,6 +705,7 @@ static void sun8i_mixer_unbind(struct device *dev, struct device *master,
 
 	list_del(&mixer->engine.list);
 
+	of_reserved_mem_device_release(dev);
 	clk_disable_unprepare(mixer->mod_clk);
 	clk_disable_unprepare(mixer->bus_clk);
 	reset_control_assert(mixer->reset);
