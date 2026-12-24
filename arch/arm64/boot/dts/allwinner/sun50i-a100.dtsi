@@ -129,6 +129,16 @@
 			status = "disabled";
 		};
 
+		csi: csi@2000000 {
+			compatible = "allwinner,sun50i-a133-csi";
+			reg = <0x02000000 0xc000>;
+			interrupts = <GIC_SPI 80 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI_TOP>;
+			clock-names = "bus", "mod";
+			resets = <&ccu RST_BUS_CSI>;
+			status = "disabled";
+		};
+
 		syscon: syscon@3000000 {
 			compatible = "allwinner,sun50i-a100-system-control",
 				     "allwinner,sun50i-a64-system-control";
