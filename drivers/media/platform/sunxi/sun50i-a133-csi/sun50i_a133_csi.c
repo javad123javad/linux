@@ -909,7 +909,15 @@ static void a133_csi_unbind(struct v4l2_async_notifier *notifier,
 
 static int a133_csi_complete(struct v4l2_async_notifier *notifier)
 {
-	return a133_csi_register_video(notifier_to_csi(notifier));
+	struct a133_csi *csi = notifier_to_csi(notifier);
+	int ret;
+
+	ret = a133_csi_register_video(csi);
+	if (ret)
+		return ret;
+
+	/* For the focus motor, which isn't part of the video device */
+	return v4l2_device_register_subdev_nodes(&csi->v4l2_dev);
 }
 
 static const struct v4l2_async_notifier_operations a133_csi_notifier_ops = {
