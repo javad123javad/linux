@@ -23,6 +23,8 @@
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/reset.h>
 #include <linux/spinlock.h>
 
@@ -195,6 +197,9 @@ struct a133_csi_input {
 	struct v4l2_subdev *sensor;
 	unsigned int sensor_pad;
 	unsigned int num_lanes;		/* 0: not used */
+
+	struct v4l2_ctrl_handler ctrls;	/* those of the sensor, and the focus */
+	struct v4l2_subdev *lens;	/* while streaming, if there is one */
 
 	const struct a133_csi_format *fmt;
 	struct v4l2_pix_format pix;
@@ -500,6 +505,92 @@ static void a133_csi_hw_stop(struct a133_csi *csi)
 	csi->active = NULL;
 }
 
+/*
+ * Focus motor
+ *
+ * Programs that only know the video device can use the motor through a control
+ * of it. The motor has power while the camera is streaming.
+ */
+
+static void a133_csi_lens_start(struct a133_csi_input *input)
+{
+	struct media_link *link;
+
+	list_for_each_entry(link, &input->sensor->entity.links, list) {
+		struct media_entity *entity;
+
+		if ((link->flags & MEDIA_LNK_FL_LINK_TYPE) !=
+		    MEDIA_LNK_FL_ANCILLARY_LINK)
+			continue;
+
+		entity = gobj_to_entity(link->gobj1);
+		if (entity->function != MEDIA_ENT_F_LENS)
+			continue;
+
+		input->lens = media_entity_to_v4l2_subdev(entity);
+		break;
+	}
+
+	/* Pictures are possible without it */
+	if (input->lens && pm_runtime_resume_and_get(input->lens->dev) < 0)
+		input->lens = NULL;
+}
+
+static void a133_csi_lens_stop(struct a133_csi_input *input)
+{
+	if (input->lens)
+		pm_runtime_put(input->lens->dev);
+	input->lens = NULL;
+}
+
+static int a133_csi_s_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct a133_csi_input *input =
+		container_of(ctrl->handler, struct a133_csi_input, ctrls);
+	struct v4l2_ctrl *focus;
+
+	if (ctrl->id != V4L2_CID_FOCUS_ABSOLUTE)
+		return -EINVAL;
+
+	if (!input->lens)
+		return 0;
+
+	focus = v4l2_ctrl_find(input->lens->ctrl_handler, ctrl->id);
+
+	return focus ? v4l2_ctrl_s_ctrl(focus, ctrl->val) : -EINVAL;
+}
+
+static const struct v4l2_ctrl_ops a133_csi_ctrl_ops = {
+	.s_ctrl = a133_csi_s_ctrl,
+};
+
+static int a133_csi_init_controls(struct a133_csi_input *input)
+{
+	struct v4l2_ctrl_handler *ctrls = &input->ctrls;
+	struct v4l2_ctrl *focus;
+
+	v4l2_ctrl_handler_init(ctrls, 1);
+
+	if (device_property_present(input->sensor->dev, "lens-focus")) {
+		focus = v4l2_ctrl_new_std(ctrls, &a133_csi_ctrl_ops,
+					  V4L2_CID_FOCUS_ABSOLUTE,
+					  0, 1023, 1, 0);
+		/* Somebody else may have moved it */
+		if (focus)
+			focus->flags |= V4L2_CTRL_FLAG_EXECUTE_ON_WRITE;
+	}
+
+	v4l2_ctrl_add_handler(ctrls, input->sensor->ctrl_handler, NULL, true);
+	if (ctrls->error) {
+		int ret = ctrls->error;
+
+		v4l2_ctrl_handler_free(ctrls);
+		return ret;
+	}
+
+	return 0;
+}
+
 static int a133_csi_start(struct a133_csi *csi)
 {
 	int ret;
@@ -521,6 +612,7 @@ static int a133_csi_start(struct a133_csi *csi)
 		return ret;
 	}
 
+	a133_csi_lens_start(csi->cur);
 	csi->running = true;
 
 	return 0;
@@ -531,6 +623,7 @@ static void a133_csi_stop(struct a133_csi *csi)
 	if (!csi->running)
 		return;
 
+	a133_csi_lens_stop(csi->cur);
 	v4l2_subdev_call(csi->cur->sensor, video, s_stream, 0);
 	a133_csi_hw_stop(csi);
 	csi->running = false;
@@ -930,9 +1023,15 @@ static int a133_csi_register_video(struct a133_csi_input *input)
 	if (ret)
 		return ret;
 
+	ret = a133_csi_init_controls(input);
+	if (ret)
+		return ret;
+
 	vdev = video_device_alloc();
-	if (!vdev)
-		return -ENOMEM;
+	if (!vdev) {
+		ret = -ENOMEM;
+		goto err_controls;
+	}
 
 	snprintf(vdev->name, sizeof(vdev->name), "sun50i-a133-csi%u",
 		 input->index);
@@ -940,7 +1039,7 @@ static int a133_csi_register_video(struct a133_csi_input *input)
 	vdev->ioctl_ops = &a133_csi_ioctl_ops;
 	vdev->release = video_device_release;
 	vdev->v4l2_dev = &input->csi->v4l2_dev;
-	vdev->ctrl_handler = input->sensor->ctrl_handler;
+	vdev->ctrl_handler = &input->ctrls;
 	vdev->queue = &input->queue;
 	vdev->lock = &input->csi->lock;
 	vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
@@ -963,13 +1062,16 @@ static int a133_csi_register_video(struct a133_csi_input *input)
 	if (ret) {
 		input->vdev = NULL;
 		vb2_video_unregister_device(vdev);
+		goto err_controls;
 	}
 
-	return ret;
+	return 0;
 
 err_release:
 	input->vdev = NULL;
 	video_device_release(vdev);
+err_controls:
+	v4l2_ctrl_handler_free(&input->ctrls);
 	return ret;
 }
 
@@ -1009,8 +1111,10 @@ static void a133_csi_unbind(struct v4l2_async_notifier *notifier,
 	struct a133_csi_input *input = connection_to_input(asc);
 
 	/* This also stops a running stream */
-	if (input->vdev)
+	if (input->vdev) {
 		vb2_video_unregister_device(input->vdev);
+		v4l2_ctrl_handler_free(&input->ctrls);
+	}
 	input->vdev = NULL;
 	input->sensor = NULL;
 }
