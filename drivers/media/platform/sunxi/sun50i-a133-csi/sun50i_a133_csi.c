@@ -1192,6 +1192,8 @@ static int a133_csi_init_queue(struct a133_csi_input *input)
 	queue->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	queue->min_queued_buffers = 2;
 	queue->lock = &input->csi->lock;
+	/* Programs that read the pictures with the CPU can ask for cached memory */
+	queue->allow_cache_hints = 1;
 
 	return vb2_queue_init(queue);
 }
