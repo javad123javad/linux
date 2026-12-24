@@ -38,22 +38,27 @@ properties:
       - description: Camera interface reset
       - description: Image processor reset
 
-  port:
-    $ref: /schemas/graph.yaml#/$defs/port-base
-    unevaluatedProperties: false
+  ports:
+    $ref: /schemas/graph.yaml#/properties/ports
 
-    properties:
-      endpoint:
-        $ref: video-interfaces.yaml#
+    patternProperties:
+      "^port@[01]$":
+        $ref: /schemas/graph.yaml#/$defs/port-base
         unevaluatedProperties: false
+        description: MIPI CSI-2 inputs, port 0 is D-PHY A and port 1 is D-PHY B
 
         properties:
-          data-lanes:
-            minItems: 1
-            maxItems: 4
+          endpoint:
+            $ref: video-interfaces.yaml#
+            unevaluatedProperties: false
 
-        required:
-          - data-lanes
+            properties:
+              data-lanes:
+                minItems: 1
+                maxItems: 4
+
+            required:
+              - data-lanes
 
 required:
   - compatible
@@ -62,7 +67,7 @@ required:
   - clocks
   - clock-names
   - resets
-  - port
+  - ports
 
 additionalProperties: false
 
@@ -81,10 +86,17 @@ examples:
         clock-names = "bus", "mod", "isp", "ram";
         resets = <&ccu RST_BUS_CSI>, <&ccu RST_BUS_CSI_ISP>;
 
-        port {
-            csi_in: endpoint {
-                data-lanes = <1 2>;
-                remote-endpoint = <&sensor_out>;
+        ports {
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            port@0 {
+                reg = <0>;
+
+                csi_in: endpoint {
+                    data-lanes = <1 2>;
+                    remote-endpoint = <&sensor_out>;
+                };
             };
         };
     };
