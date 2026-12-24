@@ -171,6 +171,12 @@
 	 * Rear camera. The vendor tree also has a 1.5 V core supply (eldo2),
 	 * but the sensor needs its own core regulator on this board.
 	 */
+	camera_lens: camera-lens@c {
+		compatible = "dongwoon,dw9714";
+		reg = <0x0c>;
+		vcc-supply = <&reg_dldo4>;
+	};
+
 	camera@36 {
 		compatible = "ovti,ov5648";
 		reg = <0x36>;
@@ -184,6 +190,7 @@
 		avdd-supply = <&reg_dldo3>;
 		powerdown-gpios = <&pio 4 8 GPIO_ACTIVE_LOW>; /* PE8 */
 		reset-gpios = <&pio 4 9 GPIO_ACTIVE_LOW>; /* PE9 */
+		lens-focus = <&camera_lens>;
 
 		port {
 			ov5648_out: endpoint {
@@ -265,6 +272,8 @@
 &pio {
 	vcc-pb-supply = <&reg_dcdc1>;
 	vcc-pc-supply = <&reg_eldo1>;
+	/* Also feeds the pull-ups of the camera I2C bus, which the focus motor needs without the sensor */
+	vcc-pe-supply = <&reg_dldo2>;
 	vcc-pf-supply = <&reg_dcdc1>;
 	vcc-ph-supply = <&reg_dcdc1>;
 
@@ -408,6 +417,12 @@
 	regulator-min-microvolt = <2800000>;
 	regulator-max-microvolt = <2800000>;
 	regulator-name = "avdd-camera";
+};
+
+&reg_dldo4 {
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+	regulator-name = "vcc-camera-lens";
 };
 
 &reg_eldo1 {
