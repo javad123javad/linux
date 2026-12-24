@@ -1812,7 +1812,11 @@ static int ov5648_sensor_init(struct ov5648_sensor *sensor)
 		return ret;
 	}
 
-	ret = ov5648_avdd_internal_power(sensor, !sensor->avdd);
+	/*
+	 * This is also needed without a DVDD supply: otherwise the PLLs
+	 * only reach a fraction of their rate.
+	 */
+	ret = ov5648_avdd_internal_power(sensor, !sensor->avdd || !sensor->dvdd);
 	if (ret) {
 		dev_err(sensor->dev, "failed to set internal avdd power\n");
 		return ret;
@@ -1894,11 +1898,13 @@ static int ov5648_sensor_power(struct ov5648_sensor *sensor, bool on)
 			}
 		}
 
-		ret = regulator_enable(sensor->dvdd);
-		if (ret) {
-			dev_err(sensor->dev,
-				"failed to enable DVDD regulator\n");
-			goto disable;
+		if (sensor->dvdd) {
+			ret = regulator_enable(sensor->dvdd);
+			if (ret) {
+				dev_err(sensor->dev,
+					"failed to enable DVDD regulator\n");
+				goto disable;
+			}
 		}
 
 		/* According to OV5648 power up diagram. */
@@ -1921,7 +1927,8 @@ disable:
 
 		clk_disable_unprepare(sensor->xvclk);
 
-		regulator_disable(sensor->dvdd);
+		if (sensor->dvdd)
+			regulator_disable(sensor->dvdd);
 
 		if (sensor->avdd)
 			regulator_disable(sensor->avdd);
@@ -2498,8 +2505,11 @@ static int ov5648_probe(struct i2c_client *client)
 	/* Regulators */
 
 	/* DVDD: digital core */
-	sensor->dvdd = devm_regulator_get(dev, "dvdd");
-	if (IS_ERR(sensor->dvdd)) {
+	sensor->dvdd = devm_regulator_get_optional(dev, "dvdd");
+	if (PTR_ERR(sensor->dvdd) == -ENODEV) {
+		dev_info(dev, "no DVDD regulator provided, using internal\n");
+		sensor->dvdd = NULL;
+	} else if (IS_ERR(sensor->dvdd)) {
 		dev_err(dev, "cannot get DVDD (digital core) regulator\n");
 		ret = PTR_ERR(sensor->dvdd);
 		goto error_endpoint;
