@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_SUN50I_A133_CSI
+	tristate "Allwinner A133 MIPI camera receiver"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on VIDEO_DEV && PM && COMMON_CLK && RESET_CONTROLLER && HAS_IOMEM
+	select MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API
+	select V4L2_FWNODE
+	help
+	  Receiver for MIPI cameras in the Allwinner A100/A133. It receives and
+	  counts frames, but doesn't write them to memory yet. There is only a
+	  test interface in debugfs.
