@@ -162,6 +162,36 @@
 	};
 };
 
+&i2c2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pe_pins>;
+	status = "okay";
+
+	/* Rear camera. There is no driver for the CSI of this chip yet. */
+	camera@36 {
+		compatible = "ovti,ov5648";
+		reg = <0x36>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk_pe0_pin>;
+		clocks = <&ccu CLK_CSI0_MCLK>;
+		assigned-clocks = <&ccu CLK_CSI0_MCLK>;
+		assigned-clock-parents = <&dcxo24M>;
+		assigned-clock-rates = <24000000>;
+		dovdd-supply = <&reg_dldo2>;
+		avdd-supply = <&reg_dldo3>;
+		dvdd-supply = <&reg_eldo2>;
+		powerdown-gpios = <&pio 4 8 GPIO_ACTIVE_LOW>; /* PE8 */
+		reset-gpios = <&pio 4 9 GPIO_ACTIVE_LOW>; /* PE9 */
+
+		port {
+			ov5648_out: endpoint {
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <210000000 168000000>;
+			};
+		};
+	};
+};
+
 /* Volume buttons on a resistor ladder, voltages from the vendor tree (full scale 1.35 V) */
 &lradc {
 	vref-supply = <&reg_aldo1>;
@@ -243,6 +273,16 @@
 	i2c1_ph_pins: i2c1-ph-pins {
 		pins = "PH2", "PH3";
 		function = "i2c1";
+	};
+
+	i2c2_pe_pins: i2c2-pe-pins {
+		pins = "PE1", "PE2";
+		function = "i2c2";
+	};
+
+	csi_mclk_pe0_pin: csi-mclk-pe0-pin {
+		pins = "PE0";
+		function = "csi";
 	};
 };
 
@@ -355,6 +395,18 @@
 	regulator-name = "vcc-wifi";
 };
 
+&reg_dldo2 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-camera-io";
+};
+
+&reg_dldo3 {
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+	regulator-name = "avdd-camera";
+};
+
 &reg_eldo1 {
 	regulator-min-microvolt = <1800000>;
 	regulator-max-microvolt = <1800000>;
@@ -367,6 +419,12 @@
 	regulator-max-microvolt = <3300000>;
 	regulator-name = "vcc-ctp";
 	status = "okay";
+};
+
+&reg_eldo2 {
+	regulator-min-microvolt = <1500000>;
+	regulator-max-microvolt = <1500000>;
+	regulator-name = "dvdd-camera";
 };
 
 &reg_eldo3 {
