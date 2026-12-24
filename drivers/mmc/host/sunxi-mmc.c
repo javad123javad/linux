@@ -265,6 +265,13 @@ struct sunxi_mmc_cfg {
 	bool ccu_has_timings_switch;
 };
 
+/*
+ * The controller's own timeouts don't cover everything, e.g. a card that stops
+ * answering in the middle of a command. Leave room for worn cards: reading 1 MiB
+ * can take them more than 3 s.
+ */
+#define SUNXI_MMC_REQ_TIMEOUT_MS	30000
+
 struct sunxi_mmc_host {
 	struct device *dev;
 	struct mmc_host	*mmc;
@@ -294,6 +301,10 @@ struct sunxi_mmc_host {
 	struct mmc_request *mrq;
 	struct mmc_request *manual_stop_mrq;
 	int		ferror;
+
+	/* for requests that never complete */
+	struct delayed_work timeout_work;
+	unsigned long	timeout;
 
 	/* vqmmc */
 	bool		vqmmc_enabled;
@@ -562,6 +573,7 @@ static irqreturn_t sunxi_mmc_finalize_request(struct sunxi_mmc_host *host)
 	host->mrq = NULL;
 	host->int_sum = 0;
 	host->wait_dma = false;
+	cancel_delayed_work(&host->timeout_work);
 
 	return host->manual_stop_mrq ? IRQ_WAKE_THREAD : IRQ_HANDLED;
 }
@@ -1007,6 +1019,55 @@ static void sunxi_mmc_hw_reset(struct mmc_host *mmc)
 	udelay(300);
 }
 
+static void sunxi_mmc_timeout_work(struct work_struct *work)
+{
+	struct sunxi_mmc_host *host = container_of(to_delayed_work(work),
+						   struct sunxi_mmc_host,
+						   timeout_work);
+	struct mmc_host *mmc = host->mmc;
+	struct mmc_request *mrq;
+	unsigned long iflags;
+	irqreturn_t ret;
+
+	spin_lock_irqsave(&host->lock, iflags);
+	mrq = host->mrq;
+	/* It may have completed just now, and the next one been started */
+	if (!mrq || time_before(jiffies, host->timeout)) {
+		spin_unlock_irqrestore(&host->lock, iflags);
+		return;
+	}
+
+	dev_err(mmc_dev(mmc), "no answer to command %u, resetting\n",
+		mrq->cmd->opcode);
+	host->int_sum |= SDXC_HARD_WARE_LOCKED;
+	ret = sunxi_mmc_finalize_request(host);
+	spin_unlock_irqrestore(&host->lock, iflags);
+
+	/* No new request comes in before this one is reported as done */
+	sunxi_mmc_init_host(host);
+	sunxi_mmc_set_bus_width(host, mmc->ios.bus_width);
+	sunxi_mmc_set_clk(host, &mmc->ios);
+
+	if (ret == IRQ_WAKE_THREAD)
+		sunxi_mmc_handle_manual_stop(host->irq, host);
+	else
+		mmc_request_done(mmc, mrq);
+}
+
+static unsigned long sunxi_mmc_req_timeout(struct sunxi_mmc_host *host,
+					   struct mmc_request *mrq)
+{
+	u64 ms = SUNXI_MMC_REQ_TIMEOUT_MS + mrq->cmd->busy_timeout;
+	unsigned int clock = host->mmc->ios.clock ?: host->mmc->f_min;
+
+	/* The transfer itself, as if there was only one data line */
+	if (mrq->data)
+		ms += div_u64((u64)mrq->data->blocks * mrq->data->blksz *
+			      BITS_PER_BYTE * MSEC_PER_SEC, clock);
+
+	return msecs_to_jiffies(ms);
+}
+
 static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 {
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
@@ -1016,6 +1077,7 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	u32 imask = SDXC_INTERRUPT_ERROR_BIT;
 	u32 cmd_val = SDXC_START | (cmd->opcode & 0x3f);
 	bool wait_dma = host->wait_dma;
+	unsigned long timeout;
 	int ret;
 
 	/* Check for set_ios errors (should never happen) */
@@ -1096,6 +1158,9 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	host->mrq = mrq;
 	host->wait_dma = wait_dma;
+	timeout = sunxi_mmc_req_timeout(host, mrq);
+	host->timeout = jiffies + timeout;
+	mod_delayed_work(system_percpu_wq, &host->timeout_work, timeout);
 	mmc_writel(host, REG_IMASK, host->sdio_imask | imask);
 	mmc_writel(host, REG_CARG, cmd->arg);
 	mmc_writel(host, REG_CMDR, cmd_val);
@@ -1385,6 +1450,7 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 	host->dev = &pdev->dev;
 	host->mmc = mmc;
 	spin_lock_init(&host->lock);
+	INIT_DELAYED_WORK(&host->timeout_work, sunxi_mmc_timeout_work);
 
 	ret = sunxi_mmc_resource_request(host, pdev);
 	if (ret)
@@ -1500,6 +1566,7 @@ static void sunxi_mmc_remove(struct platform_device *pdev)
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
 
 	mmc_remove_host(mmc);
+	cancel_delayed_work_sync(&host->timeout_work);
 	pm_runtime_disable(&pdev->dev);
 	if (!pm_runtime_status_suspended(&pdev->dev)) {
 		disable_irq(host->irq);
