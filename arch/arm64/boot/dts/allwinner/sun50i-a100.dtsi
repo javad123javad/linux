@@ -132,10 +132,11 @@
 		csi: csi@2000000 {
 			compatible = "allwinner,sun50i-a133-csi";
 			reg = <0x02000000 0xc000>;
-			interrupts = <GIC_SPI 80 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI_TOP>;
-			clock-names = "bus", "mod";
-			resets = <&ccu RST_BUS_CSI>;
+			interrupts = <GIC_SPI 71 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI_TOP>,
+				 <&ccu CLK_CSI_ISP>, <&ccu CLK_MBUS_CSI>;
+			clock-names = "bus", "mod", "isp", "ram";
+			resets = <&ccu RST_BUS_CSI>, <&ccu RST_BUS_CSI_ISP>;
 			status = "disabled";
 		};
 
