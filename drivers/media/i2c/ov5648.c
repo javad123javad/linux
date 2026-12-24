@@ -138,6 +138,9 @@
 
 #define OV5648_ANALOG_CTRL0_REG_BASE		0x3600
 #define OV5648_ANALOG_CTRL1_REG_BASE		0x3700
+#define OV5648_ANALOG_CTRL1_08_REG		0x3708
+#define OV5648_ANALOG_CTRL1_09_REG		0x3709
+#define OV5648_ANALOG_CTRL1_0C_REG		0x370c
 
 #define OV5648_AEC_CTRL0_REG			0x3a00
 #define OV5648_AEC_CTRL0_DEBUG			BIT(6)
@@ -1318,6 +1321,7 @@ static int ov5648_mode_pll2_configure(struct ov5648_sensor *sensor,
 static int ov5648_mode_configure(struct ov5648_sensor *sensor,
 				 const struct ov5648_mode *mode, u32 mbus_code)
 {
+	bool subsample;
 	int ret;
 
 	/* Crop Start X */
@@ -1466,6 +1470,27 @@ static int ov5648_mode_configure(struct ov5648_sensor *sensor,
 	ret = ov5648_write(sensor, OV5648_SUB_INC_Y_REG,
 			   OV5648_SUB_INC_Y_ODD(mode->inc_y_odd) |
 			   OV5648_SUB_INC_Y_EVEN(mode->inc_y_even));
+	if (ret)
+		return ret;
+
+	/*
+	 * Undocumented. Without different values for subsampling, every other
+	 * row is off by one pixel, which breaks the Bayer pattern.
+	 */
+	subsample = mode->inc_x_odd > 1;
+
+	ret = ov5648_write(sensor, OV5648_ANALOG_CTRL1_08_REG,
+			   subsample ? 0x66 : 0x21);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_ANALOG_CTRL1_09_REG,
+			   subsample ? 0x52 : 0x12);
+	if (ret)
+		return ret;
+
+	ret = ov5648_write(sensor, OV5648_ANALOG_CTRL1_0C_REG,
+			   subsample ? 0xcf : 0x00);
 	if (ret)
 		return ret;
 
