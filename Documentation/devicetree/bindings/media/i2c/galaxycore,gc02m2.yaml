@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/i2c/galaxycore,gc02m2.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: GalaxyCore GC02M2 image sensor
+
+maintainers:
+  - Javad Rahimipetroudi <javad321javad@gmail.com>
+
+description:
+  The GC02M2 is a 2 megapixel (1600x1200) colour image sensor with an I2C
+  control interface. It sends raw 10 bit pictures over one MIPI CSI-2 lane.
+
+allOf:
+  - $ref: /schemas/media/video-interface-devices.yaml#
+
+properties:
+  compatible:
+    const: galaxycore,gc02m2
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  iovdd-supply:
+    description: Supply for the interface, 1.8 V
+
+  avdd-supply:
+    description: Analogue supply, 2.8 V
+
+  dvdd-supply:
+    description: Digital supply
+
+  powerdown-gpios:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+
+  port:
+    $ref: /schemas/graph.yaml#/$defs/port-base
+    unevaluatedProperties: false
+
+    properties:
+      endpoint:
+        $ref: /schemas/media/video-interfaces.yaml#
+        unevaluatedProperties: false
+
+        properties:
+          data-lanes:
+            items:
+              - const: 1
+
+        required:
+          - data-lanes
+          - link-frequencies
+
+    required:
+      - endpoint
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - iovdd-supply
+  - avdd-supply
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        camera@37 {
+            compatible = "galaxycore,gc02m2";
+            reg = <0x37>;
+            clocks = <&cam_mclk>;
+            iovdd-supply = <&reg_1v8>;
+            avdd-supply = <&reg_2v8>;
+            powerdown-gpios = <&pio 4 6 GPIO_ACTIVE_LOW>;
+            reset-gpios = <&pio 4 7 GPIO_ACTIVE_LOW>;
+
+            port {
+                gc02m2_out: endpoint {
+                    data-lanes = <1>;
+                    link-frequencies = /bits/ 64 <336000000>;
+                    remote-endpoint = <&csi_in>;
+                };
+            };
+        };
+    };
