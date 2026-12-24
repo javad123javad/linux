@@ -19,6 +19,7 @@ struct dma_coherent_mem {
 	unsigned long	*bitmap;
 	spinlock_t	spinlock;
 	bool		use_dev_dma_pfn_offset;
+	bool		last_resort;
 };
 
 static inline struct dma_coherent_mem *dev_get_coherent_memory(struct device *dev)
@@ -190,11 +191,43 @@ int dma_alloc_from_dev_coherent(struct device *dev, ssize_t size,
 {
 	struct dma_coherent_mem *mem = dev_get_coherent_memory(dev);
 
-	if (!mem)
+	if (!mem || mem->last_resort)
 		return 0;
 
 	*ret = __dma_alloc_from_coherent(dev, mem, size, dma_handle);
 	return 1;
+}
+
+/**
+ * dma_coherent_set_last_resort() - keep the coherent pool as a reserve
+ * @dev:	device whose pool is meant
+ *
+ * From now on, memory comes from the pool only when the generic memory areas
+ * have none. This is for devices that need more memory than can be set aside
+ * for them, but for which a failed allocation is fatal. The setting belongs
+ * to the pool, so it counts for all devices that share it.
+ */
+void dma_coherent_set_last_resort(struct device *dev)
+{
+	struct dma_coherent_mem *mem = dev_get_coherent_memory(dev);
+
+	if (mem)
+		mem->last_resort = true;
+}
+
+void *dma_alloc_last_resort(struct device *dev, size_t size,
+		dma_addr_t *dma_handle)
+{
+	struct dma_coherent_mem *mem = dev_get_coherent_memory(dev);
+	void *ret;
+
+	if (!mem || !mem->last_resort)
+		return NULL;
+
+	ret = __dma_alloc_from_coherent(dev, mem, size, dma_handle);
+	dev_info_ratelimited(dev, "%zu KiB %s the reserved memory\n",
+			     size / SZ_1K, ret ? "taken from" : "do not fit in");
+	return ret;
 }
 
 static int __dma_release_from_coherent(struct dma_coherent_mem *mem,

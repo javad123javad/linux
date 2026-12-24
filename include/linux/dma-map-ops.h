@@ -151,6 +151,9 @@ static inline void dma_free_contiguous(struct device *dev, struct page *page,
 int dma_declare_coherent_memory(struct device *dev, phys_addr_t phys_addr,
 		dma_addr_t device_addr, size_t size);
 void dma_release_coherent_memory(struct device *dev);
+void dma_coherent_set_last_resort(struct device *dev);
+void *dma_alloc_last_resort(struct device *dev, size_t size,
+		dma_addr_t *dma_handle);
 int dma_alloc_from_dev_coherent(struct device *dev, ssize_t size,
 		dma_addr_t *dma_handle, void **ret);
 int dma_release_from_dev_coherent(struct device *dev, int order, void *vaddr);
@@ -163,6 +166,12 @@ static inline int dma_declare_coherent_memory(struct device *dev,
 	return -ENOSYS;
 }
 
+static inline void dma_coherent_set_last_resort(struct device *dev) { }
+static inline void *dma_alloc_last_resort(struct device *dev, size_t size,
+		dma_addr_t *dma_handle)
+{
+	return NULL;
+}
 #define dma_alloc_from_dev_coherent(dev, size, handle, ret) (0)
 #define dma_release_from_dev_coherent(dev, order, vaddr) (0)
 #define dma_mmap_from_dev_coherent(dev, vma, vaddr, order, ret) (0)
