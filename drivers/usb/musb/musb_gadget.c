@@ -1170,11 +1170,33 @@ void musb_ep_restart(struct musb *musb, struct musb_request *req)
 	if (req->tx) {
 		txstate(musb, req);
 	} else {
+		/*
+		 * A packet that came in while no request was queued has been
+		 * acknowledged to the host and its interrupt is gone. Read it
+		 * now, but not from here: that could complete the request
+		 * within usb_ep_queue().
+		 */
 		csr = musb_readw(epio, MUSB_RXCSR);
-		csr |= MUSB_RXCSR_FLUSHFIFO | MUSB_RXCSR_P_WZC_BITS;
-		musb_writew(epio, MUSB_RXCSR, csr);
-		musb_writew(epio, MUSB_RXCSR, csr);
+		if (csr & MUSB_RXCSR_RXPKTRDY) {
+			musb->rx_pending |= BIT(req->epnum);
+			irq_work_queue(&musb->rx_pending_work);
+		}
 	}
+}
+
+static void musb_rx_pending_work(struct irq_work *work)
+{
+	struct musb *musb = container_of(work, struct musb, rx_pending_work);
+	unsigned long flags;
+	u8 epnum;
+
+	spin_lock_irqsave(&musb->lock, flags);
+	while (musb->rx_pending) {
+		epnum = __ffs(musb->rx_pending);
+		musb->rx_pending &= ~BIT(epnum);
+		musb_g_rx(musb, epnum);
+	}
+	spin_unlock_irqrestore(&musb->lock, flags);
 }
 
 static int musb_ep_restart_resume_work(struct musb *musb, void *data)
@@ -1244,8 +1266,13 @@ static int musb_gadget_queue(struct usb_ep *ep, struct usb_request *req,
 	/* add request to the list */
 	list_add_tail(&request->list, &musb_ep->req_list);
 
-	/* it this is the head of the queue, start i/o ... */
-	if (!musb_ep->busy && &request->list == musb_ep->req_list.next) {
+	/*
+	 * it this is the head of the queue, start i/o ...
+	 * Receiving is safe to start while another request is given back, and
+	 * has to be: the next packet may already have come in.
+	 */
+	if ((!musb_ep->busy || !request->tx) &&
+	    &request->list == musb_ep->req_list.next) {
 		status = musb_queue_resume_work(musb,
 						musb_ep_restart_resume_work,
 						request);
@@ -1787,6 +1814,7 @@ int musb_gadget_setup(struct musb *musb)
 	/* don't support otg protocols */
 	musb->g.is_otg = 0;
 	INIT_DELAYED_WORK(&musb->gadget_work, musb_gadget_work);
+	init_irq_work(&musb->rx_pending_work, musb_rx_pending_work);
 	musb_g_init_endpoints(musb);
 
 	musb->is_active = 0;
@@ -1810,6 +1838,7 @@ void musb_gadget_cleanup(struct musb *musb)
 
 	cancel_delayed_work_sync(&musb->gadget_work);
 	usb_del_gadget_udc(&musb->g);
+	irq_work_sync(&musb->rx_pending_work);
 }
 
 /*
