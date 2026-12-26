@@ -22,6 +22,7 @@ properties:
       - allwinner,sun8i-r40-video-engine
       - allwinner,sun20i-d1-video-engine
       - allwinner,sun50i-a64-video-engine
+      - allwinner,sun50i-a100-video-engine
       - allwinner,sun50i-h5-video-engine
       - allwinner,sun50i-h6-video-engine
       - allwinner,sun50i-h616-video-engine
