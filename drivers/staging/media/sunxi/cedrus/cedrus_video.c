@@ -459,6 +459,15 @@ static int cedrus_queue_setup(struct vb2_queue *vq, unsigned int *nbufs,
 	} else {
 		sizes[0] = pix_fmt->sizeimage;
 		*nplanes = 1;
+
+		/*
+		 * Reading pictures from uncached memory is very slow, and user
+		 * space rarely asks for cached buffers. videobuf2 keeps the
+		 * caches in sync when buffers are queued and dequeued.
+		 */
+		if (V4L2_TYPE_IS_CAPTURE(vq->type) &&
+		    vq->memory == VB2_MEMORY_MMAP)
+			vq->non_coherent_mem = 1;
 	}
 
 	return 0;
