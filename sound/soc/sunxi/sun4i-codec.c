@@ -2300,6 +2300,12 @@ static int sun50i_a100_codec_hp_event(struct snd_soc_dapm_widget *w,
 }
 
 static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
+	/*
+	 * The amplifiers stay on for a while after a stream has stopped. The
+	 * DACs need their clock until then, else their output jumps: a click.
+	 */
+	SND_SOC_DAPM_CLOCK_SUPPLY("codec"),
+
 	/* Digital parts of the DACs */
 	SND_SOC_DAPM_SUPPLY("DAC Enable", SUN4I_CODEC_DAC_DPC,
 			    SUN4I_CODEC_DAC_DPC_EN_DA, 0,
@@ -2347,6 +2353,7 @@ static const struct snd_soc_dapm_widget sun50i_a100_codec_codec_widgets[] = {
 };
 
 static const struct snd_soc_dapm_route sun50i_a100_codec_codec_routes[] = {
+	{ "DAC Enable", NULL, "codec" },
 	{ "Left DAC", NULL, "DAC Enable" },
 	{ "Right DAC", NULL, "DAC Enable" },
 
