@@ -43,6 +43,14 @@ config ARM_PSCI_CPUIDLE_DOMAIN
 	  which is needed to support the hierarchical DT based layout of the
 	  idle states.
 
+config ARM_SUN50I_A100_CPUIDLE
+	bool "CPU Idle Driver for Allwinner A100/A133"
+	depends on ARM64 && (ARCH_SUNXI || COMPILE_TEST)
+	help
+	  Select this to let Allwinner A100 and A133 boards stop the
+	  timekeeping during suspend-to-idle. Their firmware provides no idle
+	  states, so all this driver does is WFI.
+
 config ARM_BIG_LITTLE_CPUIDLE
 	bool "Support for ARM big.LITTLE processors"
 	depends on ARCH_VEXPRESS_TC2_PM || ARCH_EXYNOS || COMPILE_TEST
