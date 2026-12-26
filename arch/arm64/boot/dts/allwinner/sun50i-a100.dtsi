@@ -129,6 +129,17 @@
 			status = "disabled";
 		};
 
+		video-codec@1c0e000 {
+			compatible = "allwinner,sun50i-a100-video-engine";
+			reg = <0x01c0e000 0x2000>;
+			interrupts = <GIC_SPI 94 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_VE>, <&ccu CLK_VE>,
+				 <&ccu CLK_MBUS_VE>;
+			clock-names = "ahb", "mod", "ram";
+			resets = <&ccu RST_BUS_VE>;
+			allwinner,sram = <&ve_sram 1>;
+		};
+
 		csi: csi@2000000 {
 			compatible = "allwinner,sun50i-a133-csi";
 			reg = <0x02000000 0xc000>;
@@ -175,6 +186,20 @@
 				#address-cells = <1>;
 				#size-cells = <1>;
 				ranges = <0 0x0100000 0x14000>;
+			};
+
+			sram_ve: sram@1a00000 {
+				compatible = "mmio-sram";
+				reg = <0x01a00000 0x200000>;
+				#address-cells = <1>;
+				#size-cells = <1>;
+				ranges = <0 0x01a00000 0x200000>;
+
+				ve_sram: sram-section@0 {
+					compatible = "allwinner,sun50i-a100-ve-sram",
+						     "allwinner,sun50i-h616-ve-sram";
+					reg = <0x000000 0x200000>;
+				};
 			};
 		};
 
