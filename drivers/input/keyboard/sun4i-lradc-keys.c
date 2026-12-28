@@ -59,6 +59,13 @@
 #define	CHAN0_KEYDOWN_IRQ	BIT(1)
 #define CHAN0_DATA_IRQ		BIT(0)
 
+/*
+ * The voltage takes some ms to settle after a press and passes the levels of
+ * other keys on its way. Report a key after this many samples (4 ms apart)
+ * that agree.
+ */
+#define LRADC_STABLE_SAMPLES	3
+
 /* struct lradc_variant - Describe sun4i-a10-lradc-keys hardware variant
  * @divisor_numerator:		The numerator of lradc Vref internally divisor
  * @divisor_denominator:	The denominator of lradc Vref internally divisor
@@ -103,12 +110,43 @@ struct sun4i_lradc_data {
 	u32 chan0_map_count;
 	u32 chan0_keycode;
 	u32 vref;
+	/* Only used while a new key press settles */
+	bool settling;
+	u32 last_val;
+	u32 last_keycode;
+	u32 stable;
 };
+
+static void sun4i_lradc_settle(struct sun4i_lradc_data *lradc, bool on)
+{
+	u32 intc = CHAN0_KEYUP_IRQ | CHAN0_KEYDOWN_IRQ;
+
+	lradc->settling = on;
+	lradc->stable = 0;
+	writel(on ? intc | CHAN0_DATA_IRQ : intc, lradc->base + LRADC_INTC);
+}
+
+static u32 sun4i_lradc_closest_key(struct sun4i_lradc_data *lradc, u32 val)
+{
+	u32 i, voltage, diff, keycode = 0, closest = 0xffffffff;
+
+	voltage = val * lradc->vref / 63;
+
+	for (i = 0; i < lradc->chan0_map_count; i++) {
+		diff = abs(lradc->chan0_map[i].voltage - voltage);
+		if (diff < closest) {
+			closest = diff;
+			keycode = lradc->chan0_map[i].keycode;
+		}
+	}
+
+	return keycode;
+}
 
 static irqreturn_t sun4i_lradc_irq(int irq, void *dev_id)
 {
 	struct sun4i_lradc_data *lradc = dev_id;
-	u32 i, ints, val, voltage, diff, keycode = 0, closest = 0xffffffff;
+	u32 ints, val, keycode;
 
 	ints  = readl(lradc->base + LRADC_INTS);
 
@@ -118,24 +156,32 @@ static irqreturn_t sun4i_lradc_irq(int irq, void *dev_id)
 	 */
 
 	if (ints & CHAN0_KEYUP_IRQ) {
-		input_report_key(lradc->input, lradc->chan0_keycode, 0);
+		if (lradc->chan0_keycode)
+			input_report_key(lradc->input, lradc->chan0_keycode, 0);
 		lradc->chan0_keycode = 0;
+		sun4i_lradc_settle(lradc, false);
 	}
 
 	if ((ints & CHAN0_KEYDOWN_IRQ) && lradc->chan0_keycode == 0) {
+		sun4i_lradc_settle(lradc, true);
+	} else if ((ints & CHAN0_DATA_IRQ) && lradc->settling) {
 		val = readl(lradc->base + LRADC_DATA0) & 0x3f;
-		voltage = val * lradc->vref / 63;
+		keycode = sun4i_lradc_closest_key(lradc, val);
 
-		for (i = 0; i < lradc->chan0_map_count; i++) {
-			diff = abs(lradc->chan0_map[i].voltage - voltage);
-			if (diff < closest) {
-				closest = diff;
-				keycode = lradc->chan0_map[i].keycode;
-			}
+		if (lradc->stable && keycode == lradc->last_keycode &&
+		    abs((int)val - (int)lradc->last_val) <= 1)
+			lradc->stable++;
+		else
+			lradc->stable = 1;
+
+		lradc->last_val = val;
+		lradc->last_keycode = keycode;
+
+		if (lradc->stable >= LRADC_STABLE_SAMPLES) {
+			lradc->chan0_keycode = keycode;
+			input_report_key(lradc->input, keycode, 1);
+			sun4i_lradc_settle(lradc, false);
 		}
-
-		lradc->chan0_keycode = keycode;
-		input_report_key(lradc->input, lradc->chan0_keycode, 1);
 	}
 
 	input_sync(lradc->input);
@@ -172,7 +218,7 @@ static int sun4i_lradc_open(struct input_dev *dev)
 	writel(FIRST_CONVERT_DLY(2) | LEVELA_B_CNT(1) | HOLD_EN(1) |
 		SAMPLE_RATE(0) | ENABLE(1), lradc->base + LRADC_CTRL);
 
-	writel(CHAN0_KEYUP_IRQ | CHAN0_KEYDOWN_IRQ, lradc->base + LRADC_INTC);
+	sun4i_lradc_settle(lradc, false);
 
 	return 0;
 
