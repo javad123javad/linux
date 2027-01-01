@@ -15,6 +15,7 @@
 #include <linux/interrupt.h>
 #include <linux/gpio/consumer.h>
 #include <linux/delay.h>
+#include <linux/devm-helpers.h>
 #include <linux/firmware.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
@@ -55,6 +56,10 @@
 #define SILEAD_CMD_SLEEP_MAX	20000
 #define SILEAD_POWER_SLEEP	20
 #define SILEAD_STARTUP_SLEEP	30
+#define SILEAD_POWER_CYCLE_SLEEP	100
+
+#define SILEAD_RECOVER_TRIES	3
+#define SILEAD_RECOVER_DELAY	(2 * HZ)
 
 #define SILEAD_MAX_FINGERS	10
 
@@ -82,6 +87,9 @@ struct silead_ts_data {
 	u32 pen_x_res;
 	u32 pen_y_res;
 	int pen_up_count;
+	struct delayed_work recover_work;
+	int recover_tries;
+	bool irq_disabled;
 };
 
 struct silead_fw_data {
@@ -651,6 +659,94 @@ static void silead_disable_regulator(void *arg)
 	regulator_bulk_disable(ARRAY_SIZE(data->regulators), data->regulators);
 }
 
+static int silead_ts_restart(struct i2c_client *client)
+{
+	int error, status;
+
+	error = silead_ts_reset(client);
+	if (error)
+		return error;
+
+	error = silead_ts_startup(client);
+	if (error)
+		return error;
+
+	status = silead_ts_get_status(client);
+	if (status != SILEAD_STATUS_OK) {
+		dev_dbg(&client->dev, "Status after reset: 0x%02x\n", status);
+		return -ENODEV;
+	}
+
+	return 0;
+}
+
+/* The power pin only puts the chip to sleep: cut the supplies as well */
+static int silead_ts_power_cycle(struct i2c_client *client)
+{
+	struct silead_ts_data *data = i2c_get_clientdata(client);
+	int error;
+
+	silead_ts_set_power(client, SILEAD_POWER_OFF);
+
+	error = regulator_bulk_disable(ARRAY_SIZE(data->regulators),
+				       data->regulators);
+	if (error)
+		return error;
+
+	msleep(SILEAD_POWER_CYCLE_SLEEP);
+
+	error = regulator_bulk_enable(ARRAY_SIZE(data->regulators),
+				      data->regulators);
+	if (error)
+		return error;
+
+	silead_ts_set_power(client, SILEAD_POWER_ON);
+
+	error = silead_ts_init(client);
+	if (error)
+		return error;
+
+	error = silead_ts_reset(client);
+	if (error)
+		return error;
+
+	error = silead_ts_load_fw(client);
+	if (error)
+		return error;
+
+	return silead_ts_restart(client);
+}
+
+static void silead_ts_enable_irq(struct silead_ts_data *data)
+{
+	if (data->irq_disabled) {
+		data->irq_disabled = false;
+		enable_irq(data->client->irq);
+	}
+}
+
+/* Loading the firmware takes seconds, so do not keep the resume waiting */
+static void silead_ts_recover_work(struct work_struct *work)
+{
+	struct silead_ts_data *data = container_of(to_delayed_work(work),
+						   struct silead_ts_data,
+						   recover_work);
+	struct device *dev = &data->client->dev;
+	int error;
+
+	error = silead_ts_power_cycle(data->client);
+	if (!error) {
+		dev_info(dev, "Chip works again after a power cycle\n");
+		silead_ts_enable_irq(data);
+		return;
+	}
+
+	dev_err(dev, "Power cycle did not help: %d\n", error);
+	if (++data->recover_tries < SILEAD_RECOVER_TRIES)
+		schedule_delayed_work(&data->recover_work,
+				      SILEAD_RECOVER_DELAY);
+}
+
 static int silead_ts_probe(struct i2c_client *client)
 {
 	const struct i2c_device_id *id = i2c_client_get_device_id(client);
@@ -730,14 +826,26 @@ static int silead_ts_probe(struct i2c_client *client)
 		return error;
 	}
 
+	error = devm_delayed_work_autocancel(dev, &data->recover_work,
+					     silead_ts_recover_work);
+	if (error)
+		return error;
+
 	return 0;
 }
 
 static int silead_ts_suspend(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
+	struct silead_ts_data *data = i2c_get_clientdata(client);
 
-	disable_irq(client->irq);
+	cancel_delayed_work_sync(&data->recover_work);
+
+	if (!data->irq_disabled) {
+		disable_irq(client->irq);
+		data->irq_disabled = true;
+	}
+
 	silead_ts_set_power(client, SILEAD_POWER_OFF);
 	return 0;
 }
@@ -745,38 +853,21 @@ static int silead_ts_suspend(struct device *dev)
 static int silead_ts_resume(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
-	bool second_try = false;
-	int error, status;
+	struct silead_ts_data *data = i2c_get_clientdata(client);
+	int error;
 
 	silead_ts_set_power(client, SILEAD_POWER_ON);
 
- retry:
-	error = silead_ts_reset(client);
-	if (error)
-		return error;
-
-	if (second_try) {
-		error = silead_ts_load_fw(client);
-		if (error)
-			return error;
+	error = silead_ts_restart(client);
+	if (error) {
+		dev_warn(dev, "No answer after resume (%d), power cycling\n",
+			 error);
+		data->recover_tries = 0;
+		schedule_delayed_work(&data->recover_work, 0);
+		return 0;
 	}
 
-	error = silead_ts_startup(client);
-	if (error)
-		return error;
-
-	status = silead_ts_get_status(client);
-	if (status != SILEAD_STATUS_OK) {
-		if (!second_try) {
-			second_try = true;
-			dev_dbg(dev, "Reloading firmware after unsuccessful resume\n");
-			goto retry;
-		}
-		dev_err(dev, "Resume error, status: 0x%02x\n", status);
-		return -ENODEV;
-	}
-
-	enable_irq(client->irq);
+	silead_ts_enable_irq(data);
 
 	return 0;
 }
